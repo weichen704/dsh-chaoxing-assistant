@@ -5,7 +5,7 @@
 - **两条通道**：网页版用你自己的 Edge 和登录态（不用扫码重登）；桌面版直接驱动学习通客户端，专治只有客户端能打开的小节点。
 - **默认保守**：出现人脸/活体/实人认证立即停机且**零点击**；空题默认**不交卷**（只存草稿）；视频“放完”不算完，要等平台确认，连续几节没确认就停。
 - **能答也认字**：章节测验字体反爬解码、LLM 分批作答 + 置信度门控、答案缓存、作业 fail-closed（数不清空题就存草稿）。
-- **每一步可查**：动作写 `~/.dsh-chaoxing/logs/*.jsonl`，面板 2.5 秒快照，随时停止；15 个测试文件覆盖窗口标定、认页、作业导航、护栏等真实事故回归。
+- **每一步可查**：动作写 `~/.dsh-chaoxing/logs/*.jsonl`，面板 2.5 秒快照，随时停止；17 个测试文件覆盖窗口标定、认页、作业导航、护栏、交卷判据等真实事故回归。
 
 > ⚠️ **先读这段**：刷课、自动答题违反学习通用户协议与多数学校规定，平台有行为检测（`detect.chaoxing.com`），可能导致成绩作废、任务点清零或账号受限。模型答案会计入真实成绩。是否使用、如何使用以及后果，全部由使用者自己承担；作者不提供任何形式的成绩保证或合规背书。
 
@@ -30,12 +30,16 @@ action=install_bundle
 target=dsh-chaoxing-assistant
 ```
 
-**方式三：直接从 GitHub 装**
+**方式三：直接从 GitHub 装（不需要 git，永远指向最新版）**
 
 ```
 action=install_bundle
-target=github:weichen704/dsh-chaoxing-assistant
+target=https://github.com/weichen704/dsh-chaoxing-assistant/releases/latest/download/dsh-chaoxing-assistant.tgz
 ```
+
+资产名不带版本号，发新版本后这个地址自动指向新版；连不上 GitHub 时给它加镜像前缀 `https://gh-proxy.com/`。
+
+> 不要用 `github:weichen704/dsh-chaoxing-assistant`：它需要本机装 git，且解析的是 main 分支 HEAD，不保证是最新发布版。
 
 **方式四：本地目录**
 把仓库下载/解压到固定位置（之后不能删或移动，link 安装指向它），然后在 **设置 → 插件 → 添加插件** 里选这个目录。
@@ -48,7 +52,7 @@ target=github:weichen704/dsh-chaoxing-assistant
 | --- | --- |
 | Windows | 面板的桌面模式依赖 Windows UIA + 系统 OCR；网页模式同理依赖本机 Edge |
 | Microsoft Edge | 插件用真实 Edge，通过远程调试端口（默认 `9422`）驱动，不装浏览器驱动 |
-| Python 3（可选） | 验证码 OCR（`python/captcha.py`）与反爬字体解码（`python/fontmap.py`）用，只用标准库，不需要 pip。找不到时设 `CHAOXING_PYTHON` 指向解释器 |
+| Python 3 + OCR 依赖 | 验证码 OCR（`python/captcha.py`）与反爬字体解码（`python/fontmap.py`）用。**字体解码必须装 `rapidocr_onnxruntime`**（连带 `numpy`、`Pillow`）；验证码还会优先试 `ddddocr`。没装 OCR 依赖时字体解不开，测验会被整卷跳过（`quiz-font-abort`），不会交乱码卷。找不到解释器时设 `CHAOXING_PYTHON` |
 | 端口 `9483` | 面板与宿主之间的本地 HTTP 桥，只监听 `127.0.0.1` |
 
 ## 快速开始
@@ -146,6 +150,18 @@ target=github:weichen704/dsh-chaoxing-assistant
 - 这个目录含登录态和答案缓存，**不要提交到仓库、不要分享给他人**。
 
 ## 更新日志
+
+### v2.3.3（修复：章节测验「假提交」、逐字乱码，字体解不开就不交卷）
+
+- **起因**：另一台机器的日志里章节测验连续 12 次 `ok:true`，真正的 `submitted` 一次都没有，面板却记了 12 份「已完成」；同期 `fonts` 目录 39 个 `.ttf`、0 个 `.json`，题干逐字乱码，模型只能给出 0.2~0.35 的置信度。
+- **确认框点错按钮**：`QUIZ_CONFIRM` 的文本兜底含「提交」，而二次确认弹窗要 2~3.5 秒才出现，于是它点的还是主提交按钮，真正的 `submitCheckTimes()` /「确定」从未被点。现在只认可见的 `#popok`、文案恰为 确定/确认/是 的 `submitCheckTimes` 链接和确认弹层按钮，**绝不点 提交/继续答题/关闭**；找不到就返回 `pending` 继续等（`submitQuiz` 轮询 24×500ms）。
+- **完成判据假阳性**：`QUIZ_STATE` 用 `.Py_answer` 节点数当已判分题数，空占位也计数，`graded>=total` 恒真；`QUIZ_BLANK_COUNT` 同样「有 `.Py_answer` 就算已答」，空题守卫从未生效。现在逐题按「我的答案 / 正确答案 / 得分」文本判已答，`submitted` 只认「提交成功 / 已提交 / 待批阅 / 已批阅 / 本次成绩 / 您的成绩」；`/已完成/` 仅在页面上没有可见的提交按钮时才算；`submitQuiz` 的 `ok` 改为 `submitted || (total>0 && answered>=total)`。
+- **字体映射写不进**：同目录 Node 能写 `.ttf`、Python 写 `.json` 却 `Permission denied`。改为 `fontmap.py --json-stdout` 把映射表打到 stdout、由 Node 落盘（解析失败才回退旧的 `--out`），不再依赖 Python 的目录写权限，也不需要 junction。
+- **字体解不开就不交卷**：解码率按 `mapped/need` 算（`need` 是字体 cmap 真正覆盖到的字符数），低于 0.6 直接 `quiz-font-abort`：不读答案缓存、不答题、不交卷。答案缓存命中现在要求字体 md5 一致、当前页与缓存条目的解码率都达标、置信度门槛通过，不再伪造「高置信度」。
+- **回填**：新版选项是 `<li>` 内嵌 `input` + `a.fl/a.after` 字母，改为点选项内部的 `input`，点不动时 `checked=true` 并派发 `change/input`；重做页的空字母不再让 `indexOf(letter)>=0` 恒真。
+- **0 分测验课程不再被跳过**：`autopilot` 的 `quizPending` 去掉 `points>0`，只有章节测验、没有任务点的课程也会入队；`index.js` 把配置的 Python 注入 `deps.python`，手动 `chaoxing_exam` 不会再退化到没装 OCR 依赖的自带 runtime。
+- **升级须知**：旧版本留下的答案缓存缺字体指纹会被自动作废（重新作答，不会把乱码答案提交）；字体解码率低于 0.6 的测验会整卷跳过并在日志里记 `quiz-font-abort`。
+- **自测**：`node test/run-all.mjs` 17 个文件全绿（新增 `test/quiz-scripts.test.mjs` 检查页内脚本可编译与判据，`test/quiz-done.test.mjs` 增加字体缓存 11 项）。
 
 ### v2.3.2（修复：全自动跳过章节测验，测验一直没完成）
 

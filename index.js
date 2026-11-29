@@ -47,7 +47,8 @@ export function apply(ctx, config = {}) {
     llm = null;
   }
 
-  const engine = new Engine({ hub, store, python: pythonPath(config.python), llm });
+  const py = pythonPath(config.python);
+  const engine = new Engine({ hub, store, python: py, llm });
   // 鼠标键盘后端：装了 @copylee/dsh-computer-use 就自动改用它（真实 SendInput），
   // 没有就继续用内置 PowerShell(UIA) 驱动。config.desktopInput = 'ps' 可强制走老路径。
   const cu = new ComputerUse({ ctx, log: logs('cu'), enabled: config.desktopInput !== 'ps' });
@@ -62,7 +63,9 @@ export function apply(ctx, config = {}) {
     config: config.auto || {},
   });
 
-  const deps = { store, hub, engine, llm, autopilot, deskEngine, cu, paths, config };
+  // deps.python 给手动工具（quiz_fetch/work_fetch）用：旧版漏传，exam 路径会退化成扫描运行时的自带
+  // python，那个解释器常常没装 rapidocr，导致手动抓题永远乱码。
+  const deps = { store, hub, engine, llm, autopilot, deskEngine, cu, paths, config, python: py };
   // 临时数据清理：用户点「停止」立即清；没点停止则超过 24 小时由后台扫描自动清。
   // 只清任务日志/验证码/截图/桌面临时文件，不碰登录态、字体和 state.json 里的账号/课程/答案。
   const tempCleaner = new TempCleaner({ deps, config, log: logs('cleanup') });
