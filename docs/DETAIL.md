@@ -10,7 +10,7 @@
 | --- | --- | --- |
 | 视频任务点 | 真实鼠标点击播放按钮启动、保持 1x、播放到结束 | 计点三条件（真实点击 / playbackRate=1 / 播到 `ended`）都由真实操作满足 |
 | 文档任务点 | 在 PDF 阅读器内用滚轮一路滚到底，到底后停留几秒等上报 | 滚轮事件打到正确的滚动容器，非 `scrollTop` 赋值 |
-| 章节测验 | 默认 `chaoxing_auto` 让宿主模型直接作答并提交；也可用 `chaoxing_exam` 手工抓题/回填 | 模型答案低于 `minConfidence` 不提交；`dryRun` 只作答不交 |
+| 章节测验 | 网页版：`chaoxing_auto` 让宿主模型作答并提交，`chaoxing_exam` 可手工抓题/回填；桌面版：全自动逐条打开「章节测验」标签页，点开测验清单 → 模型作答 → 交卷后回读成绩 | 模型答案低于 `minConfidence` 不提交；`dryRun` 只作答不交；任务点 100% 时仍会单独跑目录里的测验条目（`quiz-only-pass`） |
 | 作业 | 全自动模式会用模型作答并提交；手工工具同样需要 `confirm: true` | 提交后读"提交成功 等待教师批阅"确认 |
 | 反爬 | 9010 验证码自动 OCR（ddddocr），字体反爬 `font-cxsecret` 自动解码 | 失败时转人工：保存验证码图片并等待人工输入 |
 
@@ -211,6 +211,7 @@ chaoxing_tasks    {"action":"status","jobId":"..."}        # 反复看进度
 | 视频一直从头播 | 同一张卡被多个窗口抢：把 `concurrency` 降到 1，并确认没有别处开着同课程 |
 | 文档"假到底" | 没有滚到正确内层容器：v1.3.2 起会自动逐层下钻（`cards → ananas/modules/pdf → pan-yz screen/file`），日志里 `doc-end k=rolled` 且有 `metric:true` 才算成功 |
 | 文档滚到底了但任务点没涨 | 2026-09 起学习通换成 pan-yz 阅读器，服务端是否计点不稳定：插件会真实滚轮翻到底（最多 30 轮 + 到底后停留），但不保证每个课程都记分；视频、章节测验、作业不受影响。这类节点会在两轮目录复核后自动止损（`stale-stop`），不会无限重试 |
+| 全自动跑完还是没做章节测验（日志只有 `tab-skip kind=quiz why=done`，`quiz-scan` 为 0） | v2.3.2 起桌面端只认「本次成绩/得分：N/已提交/待批阅/查看答案」为测验完成，「任务点已完成」不再算；网页端也不再因每题空 `.Py_answer` 占位判成已交。先确认插件版本 ≥ 2.3.2 并重启 DSH（宿主进程启动时加载插件代码，改完必须重启才生效），重跑后日志应出现 `quiz-state`（pending）→ `quiz-enter` → `quiz-scan` → `quiz-solve` → `quiz-submit` → `quiz-verify done`。任务点已 100% 的课只会再跑目录里的「测验」行（`quiz-only-pass`），不会重刷视频。
 | 某门课作业列表一直转（`work-list-retry`） | 该课程没有作业或作业列表页结构异常：v1.3.3 起只重试 2 轮快轮询就放弃，继续下一门课 |
 | 点「作业」后面板报「没能打开《X》的『作业』列表：客户端还停在课程章节页」 | 桌面客户端点了左侧「作业」却没切页（加载慢/导航认错/页面停在章节）：v2.2.11 起会自己重试 UIA 直点、激活已开的「作业」标签，仍失败就以 `error` 结束并给出原因，不再静默报「0 份未交」；照提示在客户端手动点一次「作业」，看到作业清单后再跑 |
 | 点了导航/课程卡片没反应，报 `not-on-list` / `not-course-page` / `course-not-found`，或打开了错的课 | 桌面驱动的点击坐标靠 `cu-calibrate` 标定（`scale = 客户端窗口宽 / 2582`）。v2.2.12 起按进程名 `cxstudy.exe` 认窗口，不再被「标题里带学习通」的 DeepSeek Harness 窗口带偏；若仍异常，先看 `logs/plugin.jsonl` 的 `cu-calibrate` 行确认 `cuWin` 是 `cxstudy.exe`、`scale ≈ 0.5256`（2582 宽窗口） |

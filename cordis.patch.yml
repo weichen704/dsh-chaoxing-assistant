@@ -4,6 +4,8 @@
       config:
         # 面板与宿主的本地 HTTP 桥端口（只监听 127.0.0.1）
         uiPort: 9483
+        # 插件使用的 Python 解释器（已装 rapidocr_onnxruntime + ddddocr，用于测验字体 OCR）
+        python: "D:/工作区/.venv-chaoxing/Scripts/python.exe"
         # 插件启用时（DSH 启动）不自动运行，必须点面板「开始」或调用 chaoxing_auto start
         autoStart: false
         autoAccount: default
@@ -13,7 +15,7 @@
         auto:
           account: default
           concurrency: 2
-          maxMinutes: 180
+          maxMinutes: 1440
           solveQuizzes: true
           solveWorks: true
           minConfidence: 0.75
