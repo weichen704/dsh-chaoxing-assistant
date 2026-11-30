@@ -47,10 +47,10 @@ target=https://github.com/weichen704/dsh-chaoxing-assistant/releases/latest/down
 
 ```
 action=install_bundle
-target=https://github.com/weichen704/dsh-chaoxing-assistant/releases/download/v2.3.8/dsh-chaoxing-assistant.tgz
+target=https://github.com/weichen704/dsh-chaoxing-assistant/releases/download/v2.3.9/dsh-chaoxing-assistant.tgz
 ```
 
-或按版本号走 npm：`dsh plugin --profile <profile 名> add -w dsh-chaoxing-assistant@2.3.8`；也可以先删掉 profile 里的 `node_modules/dsh-chaoxing-assistant` 再重装。装完完整重启 DSH，面板页脚会显示版本号（`v2.3.8`）。
+或按版本号走 npm：`dsh plugin --profile <profile 名> add -w dsh-chaoxing-assistant@2.3.9`；也可以先删掉 profile 里的 `node_modules/dsh-chaoxing-assistant` 再重装。装完完整重启 DSH，面板页脚会显示版本号（`v2.3.9`）。
 
 **方式四：本地目录**
 把仓库下载/解压到固定位置（之后不能删或移动，link 安装指向它），然后在 **设置 → 插件 → 添加插件** 里选这个目录。
@@ -161,6 +161,15 @@ target=https://github.com/weichen704/dsh-chaoxing-assistant/releases/download/v2
 - 这个目录含登录态和答案缓存，**不要提交到仓库、不要分享给他人**。
 
 ## 更新日志
+
+### v2.3.9（修：刷视频 0 完成率——后台标签播放器不加载 + 视频里的弹题没人答）
+
+- **起因**（另一台电脑的跑课日志）：56 个任务点跑完，视频完成数是 **0**。19 个视频「时长一直是 0」，30~50 秒就被放弃；另外 19 个播到一半停住，连点 15 次播放也不动；两种结局严格交替。日志里能看到并发的两路里只有一路能播，而能播的那一路卡在视频中间弹出来的判断题上（「洞穴壁画的题材主要有……（ ）A.对 B.错」），没人选、没人提交，播放器就一直暂停。
+- **修法一 · 后台标签**：视频改成串行播放，开播前把标签页推到真实前台（`Page.bringToFront` + 生命周期置为 active + 模拟焦点）；拿不到时长时先重载播放器再试（最多 2 次），不再 40 秒就放弃。文档、测验仍然并发，不牺牲整体速度。
+- **修法二 · 视频内弹题**：每轮先探测 `.ans-videoquiz` 弹层，抓到题干/选项后交给模型作答（置信度门限沿用 `minConfidence`），真实鼠标点选项再点提交；答不掉就 JS 点一次，再不行只摘掉这一层遮罩，不让整节课卡死；模型没把握时选第一个选项并在日志里标 `guessed`。
+- **日志**：新增 `video-front` / `video-wait` / `video-reload` / `video-quiz-hit` / `video-quiz-plan` / `video-quiz-fail` 事件，结束日志多 `videoQuizzes` / `videoQuizzesSolved` 两个字段。
+- **自测**：新增 `test/video-popup.test.mjs`（24 项，纯离线假 DOM，不启动 Edge），覆盖弹题识别与坐标、作答与兜底、时长 0 重载、视频串行闸门。
+- **顺带修**：`lib/cleanup.mjs` 解析真实路径改用 `fs.realpathSync.native`——Node 26 的 JS 版会把 Windows 目录联接（junction）当成普通目录原样返回，清理器因此可能顺着联接删到数据目录外面的文件（`test/cleanup.test.mjs` 的 junction 逃逸断言一直红，就是这个原因）。
 
 ### v2.3.8（文档：把「升级」和「首次要联网」写进安装步骤）
 
