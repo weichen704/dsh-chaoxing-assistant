@@ -47,10 +47,10 @@ target=https://github.com/weichen704/dsh-chaoxing-assistant/releases/latest/down
 
 ```
 action=install_bundle
-target=https://github.com/weichen704/dsh-chaoxing-assistant/releases/download/v2.3.9/dsh-chaoxing-assistant.tgz
+target=https://github.com/weichen704/dsh-chaoxing-assistant/releases/download/v2.4.0/dsh-chaoxing-assistant.tgz
 ```
 
-或按版本号走 npm：`dsh plugin --profile <profile 名> add -w dsh-chaoxing-assistant@2.3.9`；也可以先删掉 profile 里的 `node_modules/dsh-chaoxing-assistant` 再重装。装完完整重启 DSH，面板页脚会显示版本号（`v2.3.9`）。
+或按版本号走 npm：`dsh plugin --profile <profile 名> add -w dsh-chaoxing-assistant@2.4.0`；也可以先删掉 profile 里的 `node_modules/dsh-chaoxing-assistant` 再重装。装完完整重启 DSH，面板页脚会显示版本号（`v2.4.0`）。
 
 **方式四：本地目录**
 把仓库下载/解压到固定位置（之后不能删或移动，link 安装指向它），然后在 **设置 → 插件 → 添加插件** 里选这个目录。
@@ -161,6 +161,16 @@ target=https://github.com/weichen704/dsh-chaoxing-assistant/releases/download/v2
 - 这个目录含登录态和答案缓存，**不要提交到仓库、不要分享给他人**。
 
 ## 更新日志
+
+### v2.4.0（修：章节测验题干里的符号是图片——Ω/μ 被丢掉，题干缺值）
+
+- 起因：5.5/5.6 的测验模型答不出来。抓题用 `innerText` 读题干，平台把单位做成小图片插在数字后面（`R = 125<img Ω>`、`C = 31.8<img μ>F`），`innerText` 直接跳过 `<img>`，模型看到的是 `R = 125,`、`C = 31.8F`——缺单位和数值，算出来的答案必然错；复杂公式图（如 `u = 311sin(314t)`）则整段消失。
+- 抓题：`QUIZ_EXTRACT` 改成按节点遍历，文本节点照常累加，`<img>` 写成 `[[CXIMG:n]]` 占位并记录 `src/w/h`；题干和每个选项都带 `imgs`。
+- 识别：新增 `python/stemimg.py` + `lib/stemimg.mjs`。透明 PNG 先合成白底，按尺寸分流：长条/多字符图走 RapidOCR，单字符（Ω、μ、° 等）走字体模板匹配（simsun/cambria/times 等 6 字体 × 11–22 号，IoU 阈值 0.78、margin 0.08），OCR 兜底；结果按图片 sha256 缓存在 `~/.dsh-chaoxing/stemimg/`，同一张图只识别一次。
+- 防盲交：识别不出的图片保留 `【图片】`，并让整卷 `quiz-stem-img-abort`——不答题、不提交（`chaoxing_exam quiz_submit` 也会拒绝），日志给出未识别图片清单。宁可这卷不做，也不拿缺条件的题去蒙。
+- 防公式误读：公式图 OCR 出来常是残式（实测 `1. =311sin(314+) 6`，score 0.74），这种文本按“无法识别”处理，不塞给模型。
+- 缓存：答案缓存增加 `imgSig`（题干/选项图片与识别文本的签名），图片变了旧答案自动失效，不会拿旧卷答案套新卷。
+- 自测：新增 `test/stemimg.test.mjs`（22 项），覆盖占位符合并、未识别、签名、缓存失配、抓题脚本含图片字段；真实页面验证 Ω/μ 识别与中文解码正常。
 
 ### v2.3.9（修：刷视频 0 完成率——后台标签播放器不加载 + 视频里的弹题没人答）
 

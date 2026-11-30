@@ -35,6 +35,7 @@ logs/plugin.jsonl   插件日志（250ms 批量落盘，8MB 滚动）
 profiles/<账号>/    该账号独立 Edge profile（登录态在这里）
 fonts/<md5>.ttf     反爬字体样本
 fonts/<md5>.json    字体码点 → 真实汉字 的映射缓存
+stemimg/            题干/选项内嵌图片识别缓存（按图片 sha256）
 captchas/*.png      每次尝试的验证码截图（人工兜底用）
 ```
 
@@ -149,8 +150,8 @@ captchas/*.png      每次尝试的验证码截图（人工兜底用）
 
 | action | 说明 | 参数 |
 | --- | --- | --- |
-| `quiz_fetch` | 打开章节测验抓题（题干/选项/已判分答案），自动解码字体 | `course`、`kid`、`num`、`save` |
-| `quiz_submit` | 回填并提交测验，**必须** `confirm: true` | `course`、`kid`、`num`、`answers`、`save` |
+| `quiz_fetch` | 打开章节测验抓题（题干/选项/已判分答案），自动解码字体，并识别题干/选项里的图片（Ω、μ、数值）；返回 `images` 明细 | `course`、`kid`、`num`、`save` |
+| `quiz_submit` | 回填并提交测验，**必须** `confirm: true`；题干/选项有识别不出的图片时拒绝提交 | `course`、`kid`、`num`、`answers`、`save` |
 | `work_list` | 列出作业 | `course` |
 | `work_fetch` | 打开作业抓题 | `course`、`workUrl`/`workIndex` |
 | `work_submit` | 回填并提交作业，**必须** `confirm: true` | 同上 + `answers` |
@@ -195,6 +196,7 @@ chaoxing_tasks    {"action":"status","jobId":"..."}        # 反复看进度
 - **文档计点**：需要 `mouseWheel` 事件打到内层滚动容器，`scrollTop = x` 赋值不算。每 6 轮重取 iframe 坐标，避免页面滚动后坐标失效。
 - **并发**：K=2 约 20 点/小时，K=3 约 25–30 点/小时，K≥5 会大量触发 9010 验证码反而更慢。
 - **目录点数不降 = 止损**：某些课（直播回放、空章节、平台不计点的课）永远刷不动，连续两轮点数不降就停止并报告，避免空转。
+- **题干图片**：平台把 Ω、μ 等单位和公式做成内嵌图片，`innerText` 会直接丢掉。抓题时把 `<img>` 写成 `[[CXIMG:n]]` 占位，再用 `python/stemimg.py` 识别：单字符走字体模板匹配，数值/长条图走 OCR；识别不出的保留 `【图片】` 并让整卷 abort（不答不交），避免拿缺条件的题盲交。结果按图片 sha256 缓存，缓存答案绑定 `imgSig`。
 - **模型作答**：抓到的题目（字体已解码）整理成结构化 JSON 交给宿主 `llm` 服务，提示词要求只返回 `{"answers":[{"i","type","letters","text","confidence","reason"}]}`；返回的 JSON 做严格容错解析，题型/字母/漏题都会被纠正并写入 `warnings`。每道题的 `confidence` 汇总成 `gate`：任何一题低于 `minConfidence` 就整体不自动提交，避免"蒙一题毁一场"。
 - **全自动状态机**：登录检测持续轮询（排除 `about:blank`、passport 登录页等误判），自动发现只处理"还有待完成点数"的课；每门课的进度落 `state.auto`，DSH 重启后可续跑。
 - **安全**：只关闭自己创建的 CDP target（`/json/close/<id>`），永远不动用户已有标签页；手工工具的提交类动作都需要显式 `confirm: true`。
