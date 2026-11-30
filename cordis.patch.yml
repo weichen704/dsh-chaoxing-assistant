@@ -4,8 +4,10 @@
       config:
         # 面板与宿主的本地 HTTP 桥端口（只监听 127.0.0.1）
         uiPort: 9483
-        # 插件使用的 Python 解释器（已装 rapidocr_onnxruntime + ddddocr，用于测验字体 OCR）
-        python: "D:/工作区/.venv-chaoxing/Scripts/python.exe"
+        # Python 解释器（用于测验字体 OCR / 验证码识别的 rapidocr_onnxruntime + ddddocr）。
+        # 留空 = 自动找：环境变量 CHAOXING_PYTHON → DSH 自带 runtime python → PATH 上的 python。
+        # 想用自己的虚拟环境就在这里填绝对路径，比如 "C:/py/my-venv/Scripts/python.exe"。
+        python: ""
         # 插件启用时（DSH 启动）不自动运行，必须点面板「开始」或调用 chaoxing_auto start
         autoStart: false
         autoAccount: default
