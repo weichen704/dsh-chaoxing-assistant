@@ -10,7 +10,7 @@ window.__ModuleLoader__.load({
     const useRef = React.useRef;
     const useMemo = React.useMemo;
     const DEF_ID = 'dsh-chaoxing-assistant';
-    const VERSION = '2.3.5';
+    const VERSION = '2.3.6';
     const UI_PORT = 9483;
     // 两条传输：优先 DSH 同源路由（dsh-app://app 下无 CORS/无额外端口），失败再退到本机独立端口。
     // v2.2.1 只写死了 http://127.0.0.1:9483，桌面端 Origin 是 dsh-app://app，被桥 403 掉 → 永远「未连接」。
@@ -169,6 +169,7 @@ window.__ModuleLoader__.load({
     const ACTION_LABELS = {};
     ALL_ACTIONS.forEach((a) => { ACTION_LABELS[a.key] = a.label; });
     ACTION_LABELS.focus = '确定';
+    ACTION_LABELS['pydeps-install'] = '安装OCR依赖';
 
     function labelOf(key) {
       return ACTION_LABELS[key] || key;
@@ -648,6 +649,10 @@ window.__ModuleLoader__.load({
   background:linear-gradient(180deg,rgba(232,205,156,.16),rgba(232,205,156,.055));
   box-shadow:inset 0 1px 0 rgba(255,255,255,.10),0 0 14px -8px rgba(232,205,156,.65)}
 .cx-chip.muted{color:var(--text-3);background:transparent;border-color:rgba(255,255,255,.055);box-shadow:none}
+.cx-chip-btn{cursor:pointer;transition:filter .15s ease,transform .15s ease}
+.cx-chip-btn:hover{filter:brightness(1.22)}
+.cx-chip-btn:active{transform:translateY(.5px)}
+.cx-chip-btn:focus-visible{outline:1px solid rgba(232,205,156,.55);outline-offset:1px}
 .cx-bar{position:relative;height:3px;flex:none;margin-top:1px;border-radius:999px;overflow:hidden;
   background:rgba(0,0,0,.45);box-shadow:inset 0 1px 2px rgba(0,0,0,.6)}
 .cx-bar>i{display:block;height:100%;width:38%;border-radius:999px;
@@ -929,6 +934,20 @@ window.__ModuleLoader__.load({
         if (stats.worksSolved) chips.push({ text: '作业 ' + stats.worksSolved, cls: '' });
       }
       if (state && state.jobs && state.jobs.length) chips.push({ text: '任务 ' + state.jobs.length, cls: 'muted' });
+      // OCR 依赖（别的电脑首次用时自动 pip 装，装好之前章节测验/验证码识别不可用）
+      const pyd = (state && state.pydeps) || null;
+      if (pyd && pyd.state && pyd.state !== 'ready' && mode !== 'desktop') {
+        if (pyd.state === 'installing') {
+          chips.push({ text: 'OCR 依赖安装中 ' + (Number(pyd.progress) || 0) + '%', cls: 'amber', title: pyd.message || '首次使用会自动下载约 150MB 的识别依赖，装完即可做章节测验' });
+        } else {
+          chips.push({
+            text: 'OCR 依赖缺失 · 点击安装',
+            cls: 'amber',
+            title: (pyd.message || '章节测验的字体解码和验证码识别需要它') + '（也可在命令里执行 /chaoxing doctor install）',
+            onClick: () => act('pydeps-install'),
+          });
+        }
+      }
 
       useEffect(() => {
         try { saveCourse(course); } catch (e) { /* ignore */ }
@@ -1244,7 +1263,15 @@ window.__ModuleLoader__.load({
             h(Elapsed, { base: baseSec, at: baseAt, active })
           ),
           chips.length ? h('div', { className: 'cx-chips' },
-            chips.map((c, i) => h('span', { key: i, className: 'cx-chip ' + c.cls }, c.text))
+            chips.map((c, i) => h('span', {
+              key: i,
+              className: 'cx-chip ' + c.cls + (c.onClick ? ' cx-chip-btn' : ''),
+              title: c.title || undefined,
+              role: c.onClick ? 'button' : undefined,
+              tabIndex: c.onClick ? 0 : undefined,
+              onClick: c.onClick || undefined,
+              onKeyDown: c.onClick ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); c.onClick(); } } : undefined,
+            }, c.text))
           ) : null,
           active ? h('div', { className: 'cx-bar', 'aria-hidden': 'true' }, h('i')) : null
         ) : null,

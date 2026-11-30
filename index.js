@@ -3,6 +3,7 @@ import { Store, paths, ensureDir } from './lib/paths.mjs';
 import { AccountHub } from './lib/browser.mjs';
 import { Engine } from './lib/engine.mjs';
 import { pythonPath } from './lib/python.mjs';
+import { check as pydepsCheck, ensure as pydepsEnsure, status as pydepsStatus, warm as pydepsWarm } from './lib/pydeps.mjs';
 import { createToolDefinitions } from './lib/tools.mjs';
 import { LlmClient } from './lib/llm.mjs';
 import { Autopilot } from './lib/autopilot.mjs';
@@ -48,6 +49,17 @@ export function apply(ctx, config = {}) {
   }
 
   const py = pythonPath(config.python);
+  // OCR 依赖：别的电脑上没有 ddddocr/rapidocr_onnxruntime 时，章节测验会 quiz-font-abort。
+  // 这里只做后台探测 + 暴露安装入口；真正装包发生在第一次需要 OCR 时（或在面板点「安装依赖」）。
+  const pyCfg = config.pythonDeps || {};
+  if (pyCfg.autoInstall === false) process.env.CHAOXING_PYDEPS_AUTO = '0';
+  const pyDepsLog = logs('py');
+  const pydeps = {
+    status: pydepsStatus,
+    check: (o = {}) => pydepsCheck({ explicit: config.python, log: pyDepsLog, ...o }),
+    ensure: (o = {}) => pydepsEnsure({ explicit: config.python, log: pyDepsLog, ...o }),
+  };
+  pydepsWarm({ explicit: config.python, log: pyDepsLog });
   const engine = new Engine({ hub, store, python: py, llm });
   // 鼠标键盘后端：装了 @copylee/dsh-computer-use 就自动改用它（真实 SendInput），
   // 没有就继续用内置 PowerShell(UIA) 驱动。config.desktopInput = 'ps' 可强制走老路径。
@@ -65,7 +77,7 @@ export function apply(ctx, config = {}) {
 
   // deps.python 给手动工具（quiz_fetch/work_fetch）用：旧版漏传，exam 路径会退化成扫描运行时的自带
   // python，那个解释器常常没装 rapidocr，导致手动抓题永远乱码。
-  const deps = { store, hub, engine, llm, autopilot, deskEngine, cu, paths, config, python: py };
+  const deps = { store, hub, engine, llm, autopilot, deskEngine, cu, paths, config, python: py, pydeps };
   // 临时数据清理：用户点「停止」立即清；没点停止则超过 24 小时由后台扫描自动清。
   // 只清任务日志/验证码/截图/桌面临时文件，不碰登录态、字体和 state.json 里的账号/课程/答案。
   const tempCleaner = new TempCleaner({ deps, config, log: logs('cleanup') });
