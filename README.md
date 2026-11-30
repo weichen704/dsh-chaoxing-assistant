@@ -41,6 +41,17 @@ target=https://github.com/weichen704/dsh-chaoxing-assistant/releases/latest/down
 
 > 不要用 `github:weichen704/dsh-chaoxing-assistant`：它需要本机装 git，且解析的是 main 分支 HEAD，不保证是最新发布版。
 
+**首次做章节测验要联网一次**：字体解码和验证码识别要 `ddddocr` + `rapidocr_onnxruntime`（约 150MB），DSH 自带的 Python 里没有。插件第一次真要用到时，会在 `~/.dsh-chaoxing/py` 自动建独立 venv、从清华/阿里镜像装好（只装一次，不碰系统 Python），面板显示进度；装好之后识别离线可用。想自己管就设 `pythonDeps.autoInstall: false`，装好后用 `/chaoxing doctor` 自检。
+
+**升级注意（装过旧版一定要看）**：直接重跑同一个 `releases/latest/download/...` 地址，pnpm 会按 URL 缓存回一句 `Already up to date`（实测：2.3.5 装完再装还是 2.3.5），版本根本不升。请改用带版本号的来源：
+
+```
+action=install_bundle
+target=https://github.com/weichen704/dsh-chaoxing-assistant/releases/download/v2.3.8/dsh-chaoxing-assistant.tgz
+```
+
+或按版本号走 npm：`dsh plugin --profile <profile 名> add -w dsh-chaoxing-assistant@2.3.8`；也可以先删掉 profile 里的 `node_modules/dsh-chaoxing-assistant` 再重装。装完完整重启 DSH，面板页脚会显示版本号（`v2.3.8`）。
+
 **方式四：本地目录**
 把仓库下载/解压到固定位置（之后不能删或移动，link 安装指向它），然后在 **设置 → 插件 → 添加插件** 里选这个目录。
 
@@ -52,7 +63,7 @@ target=https://github.com/weichen704/dsh-chaoxing-assistant/releases/latest/down
 | --- | --- |
 | Windows | 面板的桌面模式依赖 Windows UIA + 系统 OCR；网页模式同理依赖本机 Edge |
 | Microsoft Edge | 插件用真实 Edge，通过远程调试端口（默认 `9422`）驱动，不装浏览器驱动 |
-| Python 3 + OCR 依赖 | 验证码 OCR（`python/captcha.py`）与反爬字体解码（`python/fontmap.py`）用。**字体解码必须装 `rapidocr_onnxruntime`**（连带 `numpy`、`Pillow`）；验证码还会优先试 `ddddocr`。没装 OCR 依赖时字体解不开，测验会被整卷跳过（`quiz-font-abort`），不会交乱码卷。找不到解释器时设 `CHAOXING_PYTHON` |
+| Python 3 + OCR 依赖 | 验证码 OCR（`python/captcha.py`）与反爬字体解码（`python/fontmap.py`）用。字体解码要 `rapidocr_onnxruntime`、验证码要 `ddddocr`（连带 `numpy`、`Pillow`，合计约 150MB），**DSH 自带的 Python 里没有**：首次真正用到时插件自动在 `~/.dsh-chaoxing/py` 建 venv 装好（一次，需联网，之后离线可用）；`pythonDeps.autoInstall: false` 可关，`CHAOXING_PYTHON` 可指定解释器。没装好时字体解不开，测验整卷跳过（`quiz-font-abort`），不会交乱码卷；`/chaoxing doctor` 自检 |
 | 端口 `9483` | 面板与宿主之间的本地 HTTP 桥，只监听 `127.0.0.1` |
 
 ## 快速开始
@@ -150,6 +161,17 @@ target=https://github.com/weichen704/dsh-chaoxing-assistant/releases/latest/down
 - 这个目录含登录态和答案缓存，**不要提交到仓库、不要分享给他人**。
 
 ## 更新日志
+
+### v2.3.8（文档：把「升级」和「首次要联网」写进安装步骤）
+
+- 2.3.7 只改了开发用 README（`dsh-chaoxing/README.md`），而发给用户的公开 README 是人工维护、发布时不被覆盖的（`prepare-public.mjs` 的 KEEP 列表），于是包内安装说明还是旧的。本次把两条前置条件补进公开 README 的安装步骤和运行环境表。
+- 升级请用带版本号地址，或 `dsh ... add -w dsh-chaoxing-assistant@2.3.8`：同一个 permalink 会被 pnpm 按 URL 缓存，重跑只会回 `Already up to date`。
+
+### v2.3.6（修：别人电脑做不了章节测验——OCR 依赖按需自动安装 + doctor 自检）
+
+- 起因：包内只有 `python/*.py` 脚本，`ddddocr` / `rapidocr_onnxruntime` / `onnxruntime`（约 150MB）不在 DSH 自带 Python 里；开发机能用是手工加了 `.pth` 指向开发机 venv，换台机器就 `ModuleNotFoundError`，表现为章节测验整卷跳过、9010 验证码识别失败（刷视频/文档不受影响）。
+- 现在：首次真要用 OCR 时自动在 `~/.dsh-chaoxing/py` 建 `--system-site-packages` venv，pip 走清华→阿里→官方源回退，只装一次；面板橙色 chip 显示「OCR 依赖缺失 · 点击安装」或安装百分比；`/chaoxing doctor` 打印解释器路径、三包 import 结果、字体缓存张数、最近一次解码失败原因。
+- 自测：移走 `.pth` 模拟干净电脑 → 自动装 39.5 秒 → 79/79 个反爬字符全部解对。
 
 ### v2.3.3（修复：章节测验「假提交」、逐字乱码，字体解不开就不交卷）
 
