@@ -47,10 +47,10 @@ target=https://github.com/weichen704/dsh-chaoxing-assistant/releases/latest/down
 
 ```
 action=install_bundle
-target=https://github.com/weichen704/dsh-chaoxing-assistant/releases/download/v2.4.1/dsh-chaoxing-assistant.tgz
+target=https://github.com/weichen704/dsh-chaoxing-assistant/releases/download/v2.4.2/dsh-chaoxing-assistant.tgz
 ```
 
-或按版本号走 npm：`dsh plugin --profile <profile 名> add -w dsh-chaoxing-assistant@2.4.1`；也可以先删掉 profile 里的 `node_modules/dsh-chaoxing-assistant` 再重装。装完完整重启 DSH，面板页脚会显示版本号（`v2.4.1`）。
+或按版本号走 npm：`dsh plugin --profile <profile 名> add -w dsh-chaoxing-assistant@2.4.2`；也可以先删掉 profile 里的 `node_modules/dsh-chaoxing-assistant` 再重装。装完完整重启 DSH，面板页脚会显示版本号（`v2.4.2`）。
 
 **方式四：本地目录**
 把仓库下载/解压到固定位置（之后不能删或移动，link 安装指向它），然后在 **设置 → 插件 → 添加插件** 里选这个目录。
@@ -162,6 +162,12 @@ target=https://github.com/weichen704/dsh-chaoxing-assistant/releases/download/v2
 
 ## 更新日志
 
+### v2.4.2（修：别的电脑装完右侧栏没有入口——客户端模块 id 不是包名）
+
+- 现象：「其他电脑安装学习通插件右侧边栏没有显示插件入口」，本机却一切正常；先排查了 DSH 版本、是否完整重启、装到哪个 profile、旧版槽位注册，都不是原因。
+- 根因：发布包里的 `client.js` 开头是 `window.__ModuleLoader__.load({ id: '@local/chaoxing-assistant', ... })`，用的是开发目录的别名，而 npm / GitHub 上这个包的包名是 `dsh-chaoxing-assistant`。DSH 的客户端 boot graph 按**包名**建条目（`graphRow(packageName, …)`），加载 bundle 后要求它用同一个 id 注册：`arrive()` 里 `factories.has(id)` 不成立就抛 `client-modules: could not load "dsh-chaoxing-assistant": … loaded without registering "dsh-chaoxing-assistant" via __ModuleLoader__.load`，整条客户端插件不生效——右侧栏 tab、引导胶囊、面板全都不会出现。本机是 link 安装成 `@local/chaoxing-assistant`，id 恰好对得上，才一直看不出来。
+- 修法：`prepare-public.mjs` 生成公开副本时把模块 `id` 和 `const DEF_ID` 一起改写成公开包名，并加硬校验（改不动直接构建失败）；`DEF_ID` 同步改成包名，避免同一 profile 里开发版与公开版撞 tab id。
+- 升级：装过 2.4.1 及更早版本的电脑都要重装一次（`dsh plugin --profile <profile 名> add -w dsh-chaoxing-assistant@2.4.2`，或带版本号的 GitHub 直链），装完**完整重启** DSH，面板页脚应显示 `v2.4.2`。
 ### v2.4.1（修：作业回填「以为填了」——qid 定位被回退、填完不复核）
 
 - 起因（另一台电脑 12-01 的作业排查报告）：3 份作业 67 / 70 / 36 题，回填后空题 59 / 58 / 25，全部因空题放弃提交、改存草稿。现场 CDP 探测第四章：`div.questionLi` 67 个、选项 181 个，但 `aria-checked=true` 只有 2 个、隐藏域 `answer+qid` 有值 **0** 个——插件“点过了”，页面根本没接收。
