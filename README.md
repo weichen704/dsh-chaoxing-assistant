@@ -47,10 +47,10 @@ target=https://github.com/weichen704/dsh-chaoxing-assistant/releases/latest/down
 
 ```
 action=install_bundle
-target=https://github.com/weichen704/dsh-chaoxing-assistant/releases/download/v2.4.0/dsh-chaoxing-assistant.tgz
+target=https://github.com/weichen704/dsh-chaoxing-assistant/releases/download/v2.4.1/dsh-chaoxing-assistant.tgz
 ```
 
-或按版本号走 npm：`dsh plugin --profile <profile 名> add -w dsh-chaoxing-assistant@2.4.0`；也可以先删掉 profile 里的 `node_modules/dsh-chaoxing-assistant` 再重装。装完完整重启 DSH，面板页脚会显示版本号（`v2.4.0`）。
+或按版本号走 npm：`dsh plugin --profile <profile 名> add -w dsh-chaoxing-assistant@2.4.1`；也可以先删掉 profile 里的 `node_modules/dsh-chaoxing-assistant` 再重装。装完完整重启 DSH，面板页脚会显示版本号（`v2.4.1`）。
 
 **方式四：本地目录**
 把仓库下载/解压到固定位置（之后不能删或移动，link 安装指向它），然后在 **设置 → 插件 → 添加插件** 里选这个目录。
@@ -161,6 +161,20 @@ target=https://github.com/weichen704/dsh-chaoxing-assistant/releases/download/v2
 - 这个目录含登录态和答案缓存，**不要提交到仓库、不要分享给他人**。
 
 ## 更新日志
+
+### v2.4.1（修：作业回填「以为填了」——qid 定位被回退、填完不复核）
+
+- 起因（另一台电脑 12-01 的作业排查报告）：3 份作业 67 / 70 / 36 题，回填后空题 59 / 58 / 25，全部因空题放弃提交、改存草稿。现场 CDP 探测第四章：`div.questionLi` 67 个、选项 181 个，但 `aria-checked=true` 只有 2 个、隐藏域 `answer+qid` 有值 **0** 个——插件“点过了”，页面根本没接收。
+- 根因一（一直是死代码）：`lib/extract.mjs` 里早有 `byQid(q.qid) || containers[q.i]`，但调用方 `lib/work.mjs` 映射作答计划时只保留 `{i, letters, text}`，把 `qid` 丢了 —— `byQid` 永远拿不到值，实际一直按下标点。v1.6.7 的更新日志写的是「按 qid 定位」，但那次只改了表达式、没改调用方；核对过 1.9.5 的发布包，`fillWork` 同样丢 `qid`。所以不是这版才坏，而是「修复声明」从未真正生效。
+- 根因二（不复核）：`fillWork` 合成点击后只 `sleep(1200)` 就打日志收工。页面重渲染把节点换掉时，批量点击全落在失效节点上，日志照样显示 `clicked=67`。
+- 根因三（点反）：不判断选项是否已被选中。草稿页里已选的选项再点一次会**取消选择**，多轮跑就出现“越填越空”。
+- 修法：`fillWork` 保留 `qid`；`workFillExpr` 先判断选中态（`aria-checked` / `input.checked` / `check_answer` 等类名），已选正确的跳过并计入 `skipped`；填完用新增的 `workCheckExpr` 逐题回读隐藏域/编辑器/选中态，对没写进去的题用新增 `workOptionPointExpr` 取目标选项的真实视口坐标、`page.click` 真实鼠标补点（最多 2 轮），每轮记 `work-fill-retry`；`fillWork` 返回 `{expected, answered, unverified, retried, retriedFixed}`，引擎侧新增 `work-fill-unverified` 记账（`progress.workUnverified`），不再只打一行含糊的 `work-fill`。
+- 顺带修（同一批报告里的另外三处）：
+  - **文档“翻完 ≠ 平台认”**：`doc-verify` 两轮都 `passed=false` 时，以前照样把节点标 done。现在记 `doc-unconfirmed` + `progress.nodesDocUnconfirmed` + `job.unconfirmedDocs`，跑完能看见哪些节点平台没记账，不再静默成功。
+  - **文档滚动超时**：`rollDoc` 的滚轮打在嵌套 iframe 上时 `st` 不动，一路耗到 `maxMs`（那台机器 93 帧里 21 帧这样，白丢约 20 分钟）。现在连续 2 次「滚了但位置不动」就改走新增的 `pdfScrollExpr`，直接改最内层滚动容器的 `scrollTop`（三层 iframe 同源可访问，下钻逻辑与度量一致）。
+  - **理论卡片 noarg**：`readCardArgs` 3 次重试各等约 40 秒（那台机器 5 个节点白等 10 分钟）。现在页面里既没有 `window.mArg` 也没有任何 iframe 时，等满 2 轮（约 5 秒）就提前退出并返回 `noarg-empty`，引擎按「跳过」计，不再算失败，也不再重复导航 3 次。
+  - **测验空题复盘**：`quiz-blank-gate` 日志补上 `blankIds` / `probeTotal` / `itemsTotal`。以前只有空题个数，换台机器复盘时不知道是哪几道、也不知道页内题数和抓到的是否一致（题数不一致会直接 fail-closed 放弃提交）。
+- 自测：新增 `test/expr-syntax.test.mjs`（5 个注入脚本可解析）、`test/fill-work.test.mjs`（假 DOM 18 项：qid 定位、页面重排、草稿已选不点反、合成点击失效后复核+真实鼠标补点）。
 
 ### v2.4.0（修：章节测验题干里的符号是图片——Ω/μ 被丢掉，题干缺值）
 
