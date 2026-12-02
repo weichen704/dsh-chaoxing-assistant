@@ -47,10 +47,10 @@ target=https://github.com/weichen704/dsh-chaoxing-assistant/releases/latest/down
 
 ```
 action=install_bundle
-target=https://github.com/weichen704/dsh-chaoxing-assistant/releases/download/v2.4.2/dsh-chaoxing-assistant.tgz
+target=https://github.com/weichen704/dsh-chaoxing-assistant/releases/download/v2.4.4/dsh-chaoxing-assistant.tgz
 ```
 
-或按版本号走 npm：`dsh plugin --profile <profile 名> add -w dsh-chaoxing-assistant@2.4.2`；也可以先删掉 profile 里的 `node_modules/dsh-chaoxing-assistant` 再重装。装完完整重启 DSH，面板页脚会显示版本号（`v2.4.2`）。
+或按版本号走 npm：`dsh plugin --profile <profile 名> add -w dsh-chaoxing-assistant@2.4.4`；也可以先删掉 profile 里的 `node_modules/dsh-chaoxing-assistant` 再重装。装完完整重启 DSH，面板页脚会显示版本号（`v2.4.4`）。
 
 **方式四：本地目录**
 把仓库下载/解压到固定位置（之后不能删或移动，link 安装指向它），然后在 **设置 → 插件 → 添加插件** 里选这个目录。
@@ -161,6 +161,15 @@ target=https://github.com/weichen704/dsh-chaoxing-assistant/releases/download/v2
 - 这个目录含登录态和答案缓存，**不要提交到仓库、不要分享给他人**。
 
 ## 更新日志
+
+### v2.4.4（修：全自动「发现 0 门课」——课程页默认停在「我教的课」）
+
+- 现象：`chaoxing_auto` 启动几秒就结束，`phase=done`、stats 全 0；日志连续三页 `course-page ... found=0 total=0`，随后 `nothing-todo`。手动逐门 `chaoxing_run` 不受影响。
+- 根因：mooc2-ans 互动页现在默认显示教师视角的「我教的课」（无课就是「暂无课程」），学生课表必须点「我学的课」才会用 AJAX 加载；`discoverCourses` / `resolveCourse` 只扫默认页，于是永远是 0 门。
+- 修法：新增 `PICK_MY_COURSES`（`#myLearn`，或文本恰为「我学的课」的 `.tab-item`）与 `COURSE_READY`（`.course` 计数）；`activateMyCoursesTab()` 在点击后每 400ms 轮询、最多等 8s，就绪即返回，已就绪则不点击。找不到标签或轮询超时都不抛错，只记 `course-tab` 日志（`picked`/`ready`/`found`/`waitedMs`），原有课程合并、补 cpi/enc 逻辑不变。
+- 验证：真实 Edge（本机 CDP）上 `discoverCourses` 返回 14 门课，日志 `course-tab picked=clicked ready=true found=14 waitedMs=410`；不点标签的对照实验 `found=0`。
+- 自测：`node test/run-all.mjs` 24 个文件全绿；新增 `test/course-discover.test.mjs`（37 项），覆盖已就绪/点击后加载/无标签/超时/求值异常、`discoverCourses` 集成与 `resolveCourse` 补 cpi、302 补 enc 兜底。
+- 升级：`dsh plugin --profile <profile 名> add -w dsh-chaoxing-assistant@2.4.4`，或带版本号的 GitHub 直链；装完完整重启 DSH，面板页脚应显示 `v2.4.4`。
 
 ### v2.4.3（修：测验没交上也记完成、status 统计全零、小测验整卷放弃）
 
