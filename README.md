@@ -5,7 +5,7 @@
 - **两条通道**：网页版用你自己的 Edge 和登录态（不用扫码重登）；桌面版直接驱动学习通客户端，专治只有客户端能打开的小节点。
 - **默认保守**：出现人脸/活体/实人认证立即停机且**零点击**；空题默认**不交卷**（只存草稿）；视频“放完”不算完，要等平台确认，连续几节没确认就停。
 - **能答也认字**：章节测验字体反爬解码、LLM 分批作答 + 置信度门控、答案缓存、作业 fail-closed（数不清空题就存草稿）。
-- **每一步可查**：动作写 `~/.dsh-chaoxing/logs/*.jsonl`，面板 2.5 秒快照，随时停止；17 个测试文件覆盖窗口标定、认页、作业导航、护栏、交卷判据等真实事故回归。
+- **每一步可查**：动作写 `~/.dsh-chaoxing/logs/*.jsonl`，面板 2.5 秒快照，随时停止；23 个测试文件覆盖窗口标定、认页、作业导航、护栏、交卷判据等真实事故回归。
 
 > ⚠️ **先读这段**：刷课、自动答题违反学习通用户协议与多数学校规定，平台有行为检测（`detect.chaoxing.com`），可能导致成绩作废、任务点清零或账号受限。模型答案会计入真实成绩。是否使用、如何使用以及后果，全部由使用者自己承担；作者不提供任何形式的成绩保证或合规背书。
 
@@ -161,6 +161,18 @@ target=https://github.com/weichen704/dsh-chaoxing-assistant/releases/download/v2
 - 这个目录含登录态和答案缓存，**不要提交到仓库、不要分享给他人**。
 
 ## 更新日志
+
+### v2.4.3（修：测验没交上也记完成、status 统计全零、小测验整卷放弃）
+
+- 现象（12-02 另一台电脑 3 小时监视）：节点「性别文化与君臣之道」的章节测验没交上（日志 `solve-quiz-retry` → `solve-quiz-parsefail` / `solve-quiz-missing` → `quiz-solve-fail`），节点仍记 `node-done`，跳过数只留在内部 `quizzesSkipped=1`；同一场 `chaoxing_auto status` 的 `stats` 全程全零，只有 `chaoxing_tasks status` 的 `job.progress` 准确。
+- 根因一（静默完成）：`lib/engine.mjs` 的 quiz-node 分支和卡片循环在作答后无条件置 `done` 并 `nodesDone++`，不检查 `results` 里有没有失败项；文档任务有 `doc-unconfirmed` 止损，测验没有对应机制。
+- 修法一：新增 `lib/quizaudit.mjs` 纯函数判据（`quiz-skip`/`quiz-dry`/`quiz-reedit-dry` 属有意跳过，其余 `quiz*` 失败项都算漏交），`noteQuizGaps()` 按节点累加 `progress.nodesQuizUnconfirmed`、写 `job.unconfirmedQuizzes` 与 `quiz-unconfirmed` 日志；节点结束日志与停止原因带 `quizUnconfirmed`，`snapshot` 带最近 20 条漏交明细，面板累计行显示「测验漏交 N 节点」。
+- 根因二（统计全零）：`autopilot.snapshot()` 直接返回 `{...this._stats}`，而 `_stats` 只在课程结束 `_record()` 时累加；面板层自己补了 `current.progress`，工具层透传快照，模型看到的就是零。
+- 修法二：`snapshot()` 改走 `_liveStats()`，实时合并当前 job 的 `progress`（`_awaitJob` 先清 `_current` 再 `_record`，不双计），`live: true` 标记；面板去掉重复叠加，直接取 stats。
+- 根因三（小卷整卷放弃）：`lib/solver.mjs` 截断只重试 1 次；missing 补答两轮后仍为空就 `break`，4 题的小卷容易整卷失败。
+- 修法三：作答块改为带深度的队列，补答后仍无答案且块大于 1 题时对半拆分重问（最多 2 层，`solve-<kind>-split` 日志，结果带 `split`）。
+- 自测：`node test/run-all.mjs` 23 个文件全绿；新增 `test/quiz-audit.test.mjs`、`test/engine-quizgap.test.mjs`、`test/autopilot-stats.test.mjs`、`test/solver-split.test.mjs`，覆盖漏交判据、节点记账、stats 合并与拆分兜底。
+- 升级：`dsh plugin --profile <profile 名> add -w dsh-chaoxing-assistant@2.4.3`，装完完整重启 DSH，面板页脚应显示 `v2.4.3`。
 
 ### v2.4.2（修：别的电脑装完右侧栏没有入口——客户端模块 id 不是包名）
 
