@@ -5,7 +5,7 @@
 - **两条通道**：网页版用你自己的 Edge 和登录态（不用扫码重登）；桌面版直接驱动学习通客户端，专治只有客户端能打开的小节点。
 - **默认保守**：出现人脸/活体/实人认证立即停机且**零点击**；空题默认**不交卷**（只存草稿）；视频“放完”不算完，要等平台确认，连续几节没确认就停。
 - **能答也认字**：章节测验字体反爬解码、LLM 分批作答 + 置信度门控、答案缓存、作业 fail-closed（数不清空题就存草稿）。
-- **每一步可查**：动作写 `~/.dsh-chaoxing/logs/*.jsonl`，面板 2.5 秒快照，随时停止；23 个测试文件覆盖窗口标定、认页、作业导航、护栏、交卷判据等真实事故回归。
+- **每一步可查**：动作写 `~/.dsh-chaoxing/logs/*.jsonl`，面板 2.5 秒快照，随时停止；25 个测试文件覆盖窗口标定、认页、作业导航、护栏、交卷判据等真实事故回归。
 
 > ⚠️ **先读这段**：刷课、自动答题违反学习通用户协议与多数学校规定，平台有行为检测（`detect.chaoxing.com`），可能导致成绩作废、任务点清零或账号受限。模型答案会计入真实成绩。是否使用、如何使用以及后果，全部由使用者自己承担；作者不提供任何形式的成绩保证或合规背书。
 
@@ -47,10 +47,10 @@ target=https://github.com/weichen704/dsh-chaoxing-assistant/releases/latest/down
 
 ```
 action=install_bundle
-target=https://github.com/weichen704/dsh-chaoxing-assistant/releases/download/v2.4.4/dsh-chaoxing-assistant.tgz
+target=https://github.com/weichen704/dsh-chaoxing-assistant/releases/download/v2.4.5/dsh-chaoxing-assistant.tgz
 ```
 
-或按版本号走 npm：`dsh plugin --profile <profile 名> add -w dsh-chaoxing-assistant@2.4.4`；也可以先删掉 profile 里的 `node_modules/dsh-chaoxing-assistant` 再重装。装完完整重启 DSH，面板页脚会显示版本号（`v2.4.4`）。
+或按版本号走 npm：`dsh plugin --profile <profile 名> add -w dsh-chaoxing-assistant@2.4.5`；也可以先删掉 profile 里的 `node_modules/dsh-chaoxing-assistant` 再重装。装完完整重启 DSH，面板页脚会显示版本号（`v2.4.5`）。
 
 **方式四：本地目录**
 把仓库下载/解压到固定位置（之后不能删或移动，link 安装指向它），然后在 **设置 → 插件 → 添加插件** 里选这个目录。
@@ -161,6 +161,13 @@ target=https://github.com/weichen704/dsh-chaoxing-assistant/releases/download/v2
 - 这个目录含登录态和答案缓存，**不要提交到仓库、不要分享给他人**。
 
 ## 更新日志
+
+### v2.4.5（修：视频弹题被误判成「人脸验证」；长文档滚不到底）
+
+- **误报人脸/活体验证**：视频 iframe 里的弹题选项「A、面部表情」同时命中旧规则的人脸词和验证语境，导致自动刷课在视频刚开始就停机。只改 `lib/guard.mjs` 的 frame 判定：新增 `FRAME_ACTION`，要求出现「正对摄像头 / 完成人脸识别 / 识别中请保持 / 失败请重试 / 请勿遮挡」等动作语境才命中；dialog、button、body 规则不变。真实视频 iframe 复现通过，新增 5 条回归断言（`test/guard.test.mjs`）。
+- **长文档滚不到底**：真实滚轮 + 每次度量在 27894px 的文档上 90 秒只滚 7 次，旧 `rollDoc` 返回 timeout，平台不记点。现在保留前 3 次真实滚轮，之后对同源内层阅读器分块 `scrollTop` 补滚并派发 scroll 事件，超时前也会先尝试补滚；新增 3 组回归（`test/doc-scroll.test.mjs`）。**这一项的离线回归已通过，真实课程 4.15 文档节点复测尚未完成**，见 `docs/doc-scroll-js-fallback.md`。
+- 自测：`node test/run-all.mjs` 25 个测试文件全部通过；没有删除、跳过测试或修改旧预期。
+- 升级：`dsh plugin --profile <profile 名> add -w dsh-chaoxing-assistant@2.4.5`，或使用带版本号的 GitHub 直链；装完完整重启 DSH，面板页脚应显示 `v2.4.5`。
 
 ### v2.4.4（修：全自动「发现 0 门课」——课程页默认停在「我教的课」）
 
