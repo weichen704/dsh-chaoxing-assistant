@@ -10,7 +10,7 @@ window.__ModuleLoader__.load({
     const useRef = React.useRef;
     const useMemo = React.useMemo;
     const DEF_ID = 'dsh-chaoxing-assistant';
-    const VERSION = '2.4.5';
+    const VERSION = '2.4.6';
     const UI_PORT = 9483;
     // 两条传输：优先 DSH 同源路由（dsh-app://app 下无 CORS/无额外端口），失败再退到本机独立端口。
     // v2.2.1 只写死了 http://127.0.0.1:9483，桌面端 Origin 是 dsh-app://app，被桥 403 掉 → 永远「未连接」。
@@ -142,7 +142,13 @@ window.__ModuleLoader__.load({
 
     const MODES = [
       { key: 'web', name: '网页版', desc: '插件自带的 Edge' },
-      { key: 'desktop', name: '桌面版', desc: '本机学习通客户端' },
+      {
+        key: 'desktop',
+        name: '桌面版',
+        desc: '本机学习通客户端',
+        suspended: true,
+        reason: '因学习通桌面客户端限制过多，暂停对学习通桌面端的优化及使用',
+      },
     ];
 
     const CTA = [
@@ -422,6 +428,7 @@ window.__ModuleLoader__.load({
   transform:translateX(-50%);background:linear-gradient(90deg,var(--accent-2),var(--accent));
   box-shadow:0 0 10px rgba(169,193,255,.65)}
 .cx-mode:disabled{opacity:.4;cursor:not-allowed}
+.cx-mode.suspended{opacity:.55}
 
 /* =========================================================
    L2 · 课程输入：内凹玻璃槽
@@ -1084,6 +1091,11 @@ window.__ModuleLoader__.load({
       };
 
       const chooseMode = (key) => {
+        const target = MODES.find((m) => m.key === key);
+        if (target && target.suspended) {
+          setNotice({ kind: 'warn', text: target.reason || '该运行环境已暂停使用' });
+          return;
+        }
         if (mode === key) {
           if (refreshRef.current) refreshRef.current();
           return;
@@ -1184,17 +1196,17 @@ window.__ModuleLoader__.load({
         h('div', { className: 'cx-section' },
           h('div', { className: 'cx-cap' },
             h('span', null, '运行环境'),
-            h('span', { className: 'cx-cap-hint' }, 'WEB / DESKTOP')
+            h('span', { className: 'cx-cap-hint' }, 'WEB')
           ),
           h('div', { className: 'cx-modes', role: 'group', 'aria-label': '运行环境' },
             MODES.map((m) => h('button', {
               key: m.key,
               type: 'button',
-              title: m.name + '：' + m.desc,
-              className: 'cx-mode' + (mode === m.key ? ' active' : ''),
+              title: m.suspended ? m.reason : (m.name + '：' + m.desc),
+              className: 'cx-mode' + (mode === m.key ? ' active' : '') + (m.suspended ? ' suspended' : ''),
               'aria-pressed': mode === m.key,
               onClick: () => chooseMode(m.key),
-            }, h('span', null, m.name)))
+            }, h('span', null, m.suspended ? (m.name + '（暂停）') : m.name)))
           )
         ),
 
