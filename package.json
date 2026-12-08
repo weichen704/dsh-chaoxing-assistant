@@ -1,6 +1,6 @@
 {
   "name": "dsh-chaoxing-assistant",
-  "version": "2.4.6",
+  "version": "2.4.7",
   "description": "DeepSeek Harness 的学习通（超星）任务助手：用真实 Edge 刷视频/文档、自动作答章节测验与作业，附带右侧栏面板与 5 个工具。人工验证自动停机、空题不交卷；因学习通桌面客户端限制过多，桌面端入口已暂停。",
   "type": "module",
   "main": "./index.js",
