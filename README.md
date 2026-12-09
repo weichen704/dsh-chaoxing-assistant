@@ -9,11 +9,11 @@ DeepSeek Harness 的学习通（超星）自动化插件：右侧栏面板 + `/c
 
 **只做学习通 · 敢交卷 · 不用 key。**
 
-![主面板：运行环境、目标课程与操作按钮](https://raw.githubusercontent.com/weichen704/dsh-chaoxing-assistant/main/assets/panel-home.png)
+![主面板：运行环境、目标课程与操作按钮](assets/panel-home.png)
 
-![扫描中：实时输出显示目标课程、任务点和检查进度](https://raw.githubusercontent.com/weichen704/dsh-chaoxing-assistant/main/assets/panel-scan.png)
+![扫描中：实时输出显示目标课程、任务点和检查进度](assets/panel-scan.png)
 
-![已停止：本轮统计（节点 / 得分 / 测验 / 失败）](https://raw.githubusercontent.com/weichen704/dsh-chaoxing-assistant/main/assets/panel-done.png)
+![已停止：本轮统计（节点 / 得分 / 测验 / 失败）](assets/panel-done.png)
 
 ## 它能做什么
 
