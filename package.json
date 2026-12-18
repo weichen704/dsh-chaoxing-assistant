@@ -1,7 +1,7 @@
 {
   "name": "dsh-chaoxing-assistant",
-  "version": "2.4.10",
-  "description": "DeepSeek Harness 的学习通（超星）任务助手：用真实 Edge 刷视频/文档、自动作答章节测验与作业，附带右侧栏面板与 5 个工具。人工验证自动停机、空题不交卷；因学习通桌面客户端限制过多，桌面端入口已暂停。",
+  "version": "3.0.0-rc.11",
+  "description": "DeepSeek Harness 学习通网页版助手。任务与作业、进度、每轮缓存清理、课程计时、草稿和本地备份。",
   "type": "module",
   "main": "./index.js",
   "exports": {
@@ -42,10 +42,8 @@
     "client.js",
     "lib",
     "python",
-    "desktop",
     "locale",
-    "docs",
-    "assets",
+    "docs/DETAIL.md",
     "icon.svg",
     "cordis.patch.yml",
     "README.md",
@@ -65,7 +63,26 @@
       ]
     }
   },
-  "publishConfig": {
-    "access": "public"
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node --test test/*.test.mjs",
+    "test:original": "node original-tests/run-all.mjs",
+    "test:cache": "node qa/cache-stress.mjs",
+    "test:dom": "node qa/work-dom.cjs",
+    "test:approval": "node qa/approval-dom.cjs",
+    "test:confirm": "node qa/confirm-dom.cjs",
+    "test:editors": "node qa/editor-repro.cjs && node qa/editor-safety.cjs && node qa/approval-dom.cjs . --editors",
+    "test:blanks": "node qa/blanks-dom.cjs && node qa/compound-dom.cjs && node qa/approval-dom.cjs . --blanks",
+    "test:ueditor": "node qa/editor-upstream.cjs",
+    "test:choices": "node qa/choice-dom.cjs",
+    "test:speed": "node qa/video-rate.cjs",
+    "test:browser": "node qa/browser.cjs",
+    "test:harness": "node qa/dsh-live.cjs"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.12",
+    "playwright-core": "1.66.0",
+    "react": "19.2.1",
+    "react-dom": "19.2.1"
   }
 }

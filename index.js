@@ -1,3 +1,5 @@
+import { applyPanel } from './lib/panel.mjs';
+import { createTaskCache } from './lib/task-cache.mjs';
 // DSH 宿主插件入口：注册学习通工具，串起账号/浏览器/后台任务/模型作答/全自动托管。
 import { Store, paths, ensureDir } from './lib/paths.mjs';
 import { AccountHub } from './lib/browser.mjs';
@@ -8,9 +10,8 @@ import { createToolDefinitions } from './lib/tools.mjs';
 import { LlmClient } from './lib/llm.mjs';
 import { Autopilot } from './lib/autopilot.mjs';
 import { registerChaoxingCommands } from './lib/commands.mjs';
-import { DeskEngine } from './lib/deskengine.mjs';
-import { ComputerUse } from './lib/cu.mjs';
 import { startUiBridge } from './lib/uibridge.mjs';
+import { requireInteractivePage } from './lib/guard.mjs';
 import { TempCleaner } from './lib/cleanup.mjs';
 
 export const name = 'chaoxing-assistant';
@@ -61,11 +62,7 @@ export function apply(ctx, config = {}) {
   };
   pydepsWarm({ explicit: config.python, log: pyDepsLog });
   const engine = new Engine({ hub, store, python: py, llm });
-  // 鼠标键盘后端：装了 @copylee/dsh-computer-use 就自动改用它（真实 SendInput），
-  // 没有就继续用内置 PowerShell(UIA) 驱动。config.desktopInput = 'ps' 可强制走老路径。
-  const cu = new ComputerUse({ ctx, log: logs('cu'), enabled: config.desktopInput !== 'ps' });
-  const deskEngine = new DeskEngine({ store, config, llm, log: (o) => store.pushLog('desk', o), cu });
-    const autopilot = new Autopilot({
+  const autopilot = new Autopilot({
     store,
     hub,
     engine,
@@ -77,11 +74,23 @@ export function apply(ctx, config = {}) {
 
   // deps.python 给手动工具（quiz_fetch/work_fetch）用：旧版漏传，exam 路径会退化成扫描运行时的自带
   // python，那个解释器常常没装 rapidocr，导致手动抓题永远乱码。
-  const deps = { store, hub, engine, llm, autopilot, deskEngine, cu, paths, config, python: py, pydeps };
+  const deps = { store, hub, engine, llm, autopilot, paths, config, python: py, pydeps };
+  engine.onProtect = reason => autopilot.requireManualRestart(reason);
+  deps.checkHuman = async page => {
+    try { await requireInteractivePage(page); }
+    catch (e) { autopilot.requireManualRestart(e.cxStop || 'PAGE_UNVERIFIED'); throw e; }
+  };
   // 临时数据清理：用户点「停止」立即清；没点停止则超过 24 小时由后台扫描自动清。
-  // 只清任务日志/验证码/截图/桌面临时文件，不碰登录态、字体和 state.json 里的账号/课程/答案。
+  // 只清任务日志/验证码/截图/临时文件，不碰登录态、字体和 state.json 里的账号/课程/答案。
   const tempCleaner = new TempCleaner({ deps, config, log: logs('cleanup') });
   deps.cleanup = tempCleaner;
+  const taskCache = createTaskCache({
+    base: p.base, config,
+    busy: () => autopilot.running || tempCleaner._hasLiveJobs() || !!deps.uiBridge?.isBusy(),
+    report: (summary) => store.pushLog('cleanup', { ev: 'task-finished', ...summary }),
+  });
+  deps.taskCache = taskCache;
+  engine.taskCache = taskCache;
   tempCleaner.start();
   const disposers = [];
 
@@ -94,7 +103,7 @@ export function apply(ctx, config = {}) {
 
   try {
     for (const tool of createToolDefinitions(deps)) {
-      disposers.push(ctx.tools.register(tool));
+      disposers.push((ctx.tools || ctx.get('tools')).register(tool));
     }
   } catch (e) {
     for (const d of disposers.reverse()) {
@@ -107,18 +116,18 @@ export function apply(ctx, config = {}) {
     throw e;
   }
 
-  // 面板数据桥（v1.7.0）：右侧栏面板通过 127.0.0.1 上的小 HTTP 服务读实时进度、发指令，
-  // 不再用 ctx.remote.commands.execute（那条通道每调一次都会在会话里留一条记录 → 刷屏）。
+  // 同源认证通道复用原任务处理器。旧脚本可按需启用本机桥。
   let uiBridge = null;
   try {
     // v2.2.2：面板优先走 DSH 自己的同源路由（dsh-app://app/chaoxing/*）。
     // 旧版只有 127.0.0.1:9483 一条路，而桌面端渲染进程的 Origin 是 dsh-app://app，
     // 被桥的 CORS 白名单 403 掉 → 面板永远「未连接」、按钮点了没反应。
     uiBridge = startUiBridge({ deps, config, log: logs('ui') });
+    deps.uiBridge = uiBridge;
     // webServer 是宿主里后注册的兄弟插件，启动这一刻通常拿不到；
     // ctx.inject 会在服务就绪（以及被替换）时回调，把同源路由接上去。
     try {
-      if (ctx && typeof ctx.inject === 'function') {
+      if (config.legacyBridge !== false && ctx && typeof ctx.inject === 'function') {
         ctx.inject(['webServer'], (webCtx) => {
           try {
             uiBridge?.attachWebServer(webCtx?.webServer);
@@ -141,6 +150,16 @@ export function apply(ctx, config = {}) {
     store.pushLog('ui', { ev: 'bridge-fail', err: String((e && e.message) || e) });
   }
 
+  // 旧任务和新面板共享插件的启动、忙碌状态与卸载流程。
+  try {
+    disposers.push(applyPanel(ctx, config, deps));
+  } catch (error) {
+    taskCache.close(); tempCleaner.dispose();
+    for (const off of disposers.reverse()) { try { off?.(); } catch {} }
+    store.dispose?.();
+    throw error;
+  }
+
   // 启动语义（v1.5.0，按用户要求）：
   //  - 默认「不自启动」：插件启用（DSH 启动）时什么都不跑，必须用户点「开始」或调用
   //    chaoxing_auto start / 「/chaoxing auto」才开始；
@@ -158,6 +177,8 @@ export function apply(ctx, config = {}) {
   const autoState = { last: '', stoppedAt: 0, doneAt: 0, errorAt: 0, failures: 0 };
 
   const autoOpts = () => ({
+    automatic: true,
+    resume: true,
     account: config.autoAccount || autoCfg.account || 'default',
     courses: autoCfg.courses || [],
     concurrency: autoCfg.concurrency,
@@ -175,6 +196,7 @@ export function apply(ctx, config = {}) {
   });
 
   const retryAuto = (attempt, err) => {
+    if (closed) return;
     const msg = String((err && err.message) || err);
     store.pushLog('auto', { ev: 'autostart-fail', attempt, err: msg });
     if (attempt >= 3) {
@@ -186,20 +208,23 @@ export function apply(ctx, config = {}) {
   };
 
   const startAuto = (attempt = 1, why = 'enable') => {
+    if (closed || !autoEnabled) return;
     if (!autopilot) {
       store.pushLog('auto', { ev: 'autostart-skip', why: 'no-autopilot' });
       return;
     }
+    if (autopilot.snapshot({ logLines: 0 }).manualRestartRequired || tempCleaner._hasLiveJobs() || taskCache.busy()) return;
     const cur = autopilot.phase;
     if (cur && cur !== 'idle' && cur !== 'stopped' && cur !== 'done' && cur !== 'error') {
       store.pushLog('auto', { ev: 'autostart-skip', why: 'already-running', phase: cur });
       return;
     }
     try {
-      const r = autopilot.start(autoOpts(), why);
-      autoState.failures = 0;
-      store.pushLog('auto', { ev: 'autostart-ok', attempt, why, account: config.autoAccount || autoCfg.account || 'default', resumed: cur === 'stopped' || cur === 'done' });
-      if (r && typeof r.catch === 'function') r.catch((e) => retryAuto(attempt, e));
+      Promise.resolve(autopilot.start(autoOpts(), why)).then(snap => {
+        if (closed || snap?.manualRestartRequired) return;
+        autoState.failures = 0;
+        store.pushLog('auto', { ev: 'autostart-ok', attempt, why, account: config.autoAccount || autoCfg.account || 'default', resumed: !!snap?.resumed });
+      }).catch(e => retryAuto(attempt, e));
     } catch (e) {
       retryAuto(attempt, e);
     }
@@ -208,13 +233,14 @@ export function apply(ctx, config = {}) {
   // keep-alive 看门狗（仅在 autoStart === true 时启用）：空闲自动拉起、报错 60s 重试；
   // 暂停后的自动继续 / 完成后的自动重扫默认关闭（对应配置为 0）。
   const keepAlive = (why = 'keep-alive') => {
-    if (!autoEnabled || !autopilot) return;
+    if (closed || !autoEnabled || !autopilot) return;
     let snap;
     try {
       snap = autopilot.snapshot({ logLines: 0 });
     } catch {
       snap = { phase: 'idle' };
     }
+    if (snap.manualRestartRequired) return;
     const phase = String((snap && snap.phase) || 'idle');
     const now = Date.now();
     if (phase !== autoState.last) {
@@ -258,7 +284,11 @@ export function apply(ctx, config = {}) {
   });
   deps.keepAlive = keepAlive;
 
+  let closed = false;
   const dispose = () => {
+    if (closed) return;
+    closed = true;
+    taskCache.close();
     if (autoTimer) {
       clearTimeout(autoTimer);
       autoTimer = null;
@@ -291,8 +321,7 @@ export function apply(ctx, config = {}) {
     // 让后台任务尽快收尾；不强行 kill 浏览器（登录态和用户窗口要留着）
     try {
       for (const job of engine.jobs.values()) {
-        job.stopRequested = true;
-        if (job.captcha && job.captcha.resolve) job.captcha.resolve('');
+        if (['starting','running','need_captcha'].includes(job.state)) engine.stop(job.id);
       }
     } catch {
       /* ignore */

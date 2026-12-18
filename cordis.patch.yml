@@ -4,6 +4,9 @@
       config:
         # 面板与宿主的本地 HTTP 桥端口（只监听 127.0.0.1）
         uiPort: 9483
+        # 右栏走 DSH 认证通道。需要原有外部脚本接口时可显式启用本机桥。
+        legacyBridge: false
+        allowModelDrafts: true
         # Python 解释器（用于测验字体 OCR / 验证码识别的 rapidocr_onnxruntime + ddddocr）。
         # 留空 = 自动找：环境变量 CHAOXING_PYTHON → DSH 自带 runtime python → PATH 上的 python。
         # 想用自己的虚拟环境就在这里填绝对路径，比如 "C:/py/my-venv/Scripts/python.exe"。
@@ -27,22 +30,27 @@
           solveQuizzes: true
           solveWorks: true
           minConfidence: 0.75
+          # 手动启动后符合条件的作业或测验可能实际交卷。演练仍可能记录进度或消耗模型额度。
+          # 作业模式默认为沿用宿主。账号另选“全部答完后自动提交”会覆盖这两个默认值，仅对网页作业生效。
+          # 单次任务明确要求演练或关闭提交时，仍然不会自动交卷。
           autoSubmit: true
           dryRun: false
           # 允许提交的空白题数上限：0=只要还有空题就存草稿不交卷（防止低分卷）
           maxBlanks: 0
           # 连续多少个视频「播放器放完但平台未确认完成」就停机（0=不检查）
           videoNotConfirmedMax: 3
-          # 交卷前回读页面空题数：题数与抓到的题一致时以页面为准，否则退回答案计划
+          # 交卷前复核页面题量与空题数，无法确认时保留本地记录并停止本次提交
           blankGuard: true
-          # 出现人脸/活体/实人认证提示就停机，零点击、不尝试绕过
+          # 引擎始终保护人工验证。人脸、活体、身份、短信或滑块验证请本人处理。
           humanGuard: true
           # 任务页默认在当前窗口开标签（不会每开一个节点就弹新窗口）；
           # 如果某门课的视频一直不推进，可以改成 true 让每个任务页独立开窗口
           taskWindow: false
-        # 临时数据自动清理：点「停止」立即清；没点停止则超过 ttlHours 自动清。
-        # 只清任务日志/验证码/截图/桌面临时文件，不碰登录态、字体和账号/答案缓存。
+        # 每轮临时数据等任务退出再清理，每批最多 10000 项，最多 4 批。共享目录的停止维护和定时维护另行执行。
+        # 共享目录仅维护已识别的临时文件、日志及过期坏档，保留登录资料、字体和账号数据。
         cleanup:
           enabled: true
+          # 任务的独立临时目录在任务实际退出后清理，面板偏好优先。
+          afterTask: true
           ttlHours: 24
           intervalMinutes: 30

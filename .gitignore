@@ -1,7 +1,8 @@
 node_modules/
-.tmp-test/
-_tmp*/
+*.tgz
+*.zip
+.env*
+.npmrc
+coverage/
 *.log
-*.tmp
 .DS_Store
-Thumbs.db
