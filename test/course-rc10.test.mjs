@@ -106,7 +106,8 @@ async function scenario(t,mode){
        if(mode==='intro' && num===0)return null
        return {count:1,list:num===(mode==='intro'?1:0)?[quiz?{type:'workid'}:doc]:[]}
      }
-     if(s.includes('href:location.href,args:'))return {...card(mode==='pending'?0:Number(reloaded)),href:url}
+     if(s.includes('href:location.href,args:'))return {href:url,frames:await this.evaluate(FRAMES),
+       args:{list:quiz?[{type:'workid'}]:card(mode==='pending'?0:Number(reloaded)).args.list}}
      if(s===pdfGeoExpr(0)){rolls++;return [5,5]}
      if(s===pdfMetricExpr(0))return [800,1000,200]
      if(s.includes('modules/work'))return 1

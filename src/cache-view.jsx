@@ -25,7 +25,7 @@ const number=n=>Number.isSafeInteger(n)&&n>=0
 function validScan(s,hours){
   return s&&s.hours===hours&&typeof s.ticket==='string'&&!!s.ticket&&
     (s.legacyCount===undefined||(number(s.legacyCount)&&s.legacyCount<=s.count))&&
-    [s.count,s.bytes,s.recent,s.skipped].every(number)&&Array.isArray(s.groups)&&s.groups.length===3&&
+    [s.count,s.bytes,s.recent,s.skipped].every(number)&&Array.isArray(s.groups)&&(hours===0?s.visionOnly===true&&s.groups.length===1:s.groups.length===3)&&
     s.groups.every(g=>g&&number(g.count)&&number(g.bytes))&&
     ['count','bytes'].every(k=>s.groups.reduce((n,g)=>n+g[k],0)===s[k])
 }
@@ -120,11 +120,12 @@ export function createCacheView(React,request){
         <div className="care-controls">
           <select aria-label="缓存保留时间" disabled={busy||locked} value={hours} onChange={e=>{drop();age(Number(e.target.value));say(null)}}>
             {[[1,'1 小时'],[24,'1 天'],[168,'7 天'],[720,'30 天']].map(([n,t])=><option key={n} value={n}>保留最近 {t}</option>)}
+            <option value={0}>仅宿主识图附件 · 不限时间</option>
           </select>
           <button type="button" className="care-primary" disabled={busy||locked} onClick={preview}><Icon name="scan"/>{scan?'重新扫描':'扫描缓存'}</button>
         </div>
         <div className="care-list">
-          {categories.map((label,i)=>{
+          {(hours===0?['宿主识图专用附件']:categories).map((label,i)=>{
             const row=scan?.groups[i]
             return <div className="care-row" key={label}>
               <span className="care-mark"><Icon name={['picture','page','folder'][i]}/></span>
@@ -133,6 +134,8 @@ export function createCacheView(React,request){
             </div>
           })}
         </div>
+        {hours===0&&<p role="status">仅预览本插件登记的本机识图附件。扫描与清理时会在本机核对宿主会话中的附件引用。已引用、共享或归属不明的文件会保留。不会清理模型服务端数据。</p>}
+        {scan?.unverified&&<p role="status">未能完整核对会话引用，附件已全部保留。</p>}
         {locked&&<p role="status">请先结束平台任务、学习计时和草稿生成，再清理缓存。</p>}
         {scan&&<div className="care-details">
           <p>保留期内 {scan.recent} 个，跳过 {scan.skipped} 项。{scan.busyFiles?'其中 '+scan.busyFiles+' 项被占用或权限不足。':''}{scan.limited?'本次扫描已达上限。点「重新扫描」继续分批核对。':''}</p>
@@ -149,7 +152,7 @@ export function createCacheView(React,request){
         {info&&<div className={'care-info'+(info.bad?' bad':'')} role={info.bad?'alert':'status'}>{info.done&&<Icon name="ok"/>}{info.text}</div>}
       </div>
       <div className="care-protect"><Icon name="shield"/><div><b>保留登录状态与学习资料</b>
-        <p>手动清理仅处理指定的图片和临时文件。不会删除账号、课程、草稿、字体和日志。</p>
+        <p>识图产生的宿主附件请从保留时间菜单单独选择。普通清理仅处理插件图片和临时文件。不会删除账号、课程、草稿、字体和日志。</p>
       </div></div>
     </section>
   }

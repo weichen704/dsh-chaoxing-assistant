@@ -57,6 +57,23 @@ async function main(){
   })
   assert.equal(timing.rate,1.5);assert.ok(timing.ratio>1.2 && timing.ratio<1.8,JSON.stringify(timing))
   console.log('PASS native silent video 1.5x, measured media/wall time',timing.ratio.toFixed(2))
+  await page.evaluate(()=>{const x=v.ownerDocument.createElement('div');x.className='toolTipBox1';x.textContent='未完成任务点前无法拖动或定位进度';v.after(x)})
+  assert.equal((await setPlayerRate(page,0,16)).status,'restricted')
+  await page.evaluate(()=>{v.ownerDocument.querySelector('.toolTipBox1').remove()})
+  const fast=await setPlayerRate(page,0,16)
+  assert.equal(fast.status,'applied')
+  const sample=await page.evaluate(async()=>{
+    let dt=0,wall=0,prev=v.currentTime,stamp=performance.now()
+    for(let i=0;i<60;i++){
+      await new Promise(resolve=>setTimeout(resolve,10))
+      const t=v.currentTime,now=performance.now()
+      if(t>prev&&now-stamp<40){dt+=t-prev;wall+=now-stamp}
+      prev=t;stamp=now
+    }
+    return dt*1000/wall
+  })
+  assert.ok(sample>12&&sample<20,String(sample))
+  console.log('PASS explicit 16x, restricted player refused, native clock ratio',sample.toFixed(2))
   await page.evaluate(()=>{
     const doc=v.ownerDocument
     window.changes=0

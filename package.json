@@ -1,6 +1,6 @@
 {
   "name": "dsh-chaoxing-assistant",
-  "version": "3.0.0-rc.11",
+  "version": "3.0.0-rc.13",
   "description": "DeepSeek Harness 学习通网页版助手。任务与作业、进度、每轮缓存清理、课程计时、草稿和本地备份。",
   "type": "module",
   "main": "./index.js",
@@ -66,6 +66,9 @@
   "scripts": {
     "build": "node build.mjs",
     "test": "node --test test/*.test.mjs",
+    "test:incremental": "node qa/incremental-dom.cjs",
+    "test:targets": "node qa/page-owner.cjs",
+    "test:automation": "node --experimental-test-module-mocks qa/automation-rc13.mjs",
     "test:original": "node original-tests/run-all.mjs",
     "test:cache": "node qa/cache-stress.mjs",
     "test:dom": "node qa/work-dom.cjs",
@@ -75,6 +78,10 @@
     "test:blanks": "node qa/blanks-dom.cjs && node qa/compound-dom.cjs && node qa/approval-dom.cjs . --blanks",
     "test:ueditor": "node qa/editor-upstream.cjs",
     "test:choices": "node qa/choice-dom.cjs",
+    "test:vision": "node qa/vision-dom.cjs",
+    "test:course": "node qa/course-engine.cjs",
+    "test:media": "node qa/course-media.cjs",
+    "test:probe": "node qa/card-benchmark.mjs",
     "test:speed": "node qa/video-rate.cjs",
     "test:browser": "node qa/browser.cjs",
     "test:harness": "node qa/dsh-live.cjs"

@@ -1,3 +1,4 @@
+import {createCourseReview} from './course-review.jsx'
 // Adapted from the 2.4.10 task pane. The host wrapper, tabs and CSS are shared with the study pages.
 import {createWorkUI} from './work-ui.jsx'
 export function createTasks(React,Water,icon){
@@ -104,6 +105,7 @@ export function createTasks(React,Water,icon){
     ACTION_LABELS.web = '网页版';
     ACTION_LABELS['work-approve']='审核并提交作业';
     ACTION_LABELS['video-rate']='视频倍速';
+    ACTION_LABELS['image-vision']='宿主识图';
     ACTION_LABELS['work-policy']='设置作业提交方式';
     ACTION_LABELS['pydeps-install'] = '安装OCR依赖';
 
@@ -243,6 +245,7 @@ export function createTasks(React,Water,icon){
       return h('span', { className: 'cx-clock', title: '已运行时长' }, fmtClock(sec));
     }
 
+    const CourseReview=createCourseReview(React)
     const {WorkPolicy,WorkBanner,WorkResult}=createWorkUI(React,icon,postAction);
 
     function Panel(props) {
@@ -285,7 +288,7 @@ export function createTasks(React,Water,icon){
       const workBusy=active||!!workPolicy?.busy||stopping||verifyStop||captcha;
       const workLocked=!connected||workBusy||!!pending||props.paused||!!props.draftBusy;
       const blockStart = !connected||stopping||verifyStop||captcha||!!workPolicy?.busy;
-      const reviewNeeded=['nodesCardUnverified','quizImageBlocked','discoveryUnverified','worksUnreadable','quizzesUnverified','worksUnconfirmed','worksUnverified','workQuestionsUnverified','quizzesUnconfirmed','videosUnconfirmed','nodesDocUnconfirmed','nodesQuizUnconfirmed','worksFailed','nodesFailed','worksSkipped','quizzesSkipped','skippedLowConfidence'].some(key=>stats[key]>0);
+      const reviewNeeded=['partial','pending_receipt','blocked','retryable'].includes(state?.outcome)||['nodesDeferred','modelUnavailable','workListPartial','catalogUnavailable','documentsPending','nodesReview','nodesCardUnverified','quizImageBlocked','discoveryUnverified','worksUnreadable','quizzesUnverified','worksUnconfirmed','worksUnverified','workQuestionsUnverified','quizzesUnconfirmed','videosUnconfirmed','nodesDocUnconfirmed','nodesQuizUnconfirmed','worksFailed','nodesFailed','worksSkipped','quizzesSkipped','skippedLowConfidence'].some(key=>stats[key]>0);
       function taskHeading(){
         if(stopping)return '正在停止';
         if(verifyStop)return '核对停止状态';
@@ -300,11 +303,12 @@ export function createTasks(React,Water,icon){
       }
       const headLabel=taskHeading();
       const resumeInfo=!course.trim()&&!active?state?.resumeInfo:null;
-      const caution=connected && state?.persistError ? '停止或队列状态未能保存，请检查磁盘空间和目录权限。'
+      const caution=connected && state?.runtime?.writable===false?'状态文件或写入实例异常。已暂停，保留原始记录。'
+        :connected && state?.persistError ? '停止或队列状态未能保存，请检查磁盘空间和目录权限。'
         :connected && !active && (stats.worksUnconfirmed||stats.quizzesUnconfirmed) ? '未取得明确回执。请先检查学习通的提交记录，避免重复交卷。'
         :connected && !active && stats.worksUnreadable ? '请在原网页检查题图、文字和题号。内容不完整的作业已跳过。'
         :connected && !active && (stats.worksUnverified||stats.quizzesUnverified) ? '请在原网页核对已有答案、题号和空题，再决定是否继续。'
-        :connected && !active && stats.discoveryUnverified ? '部分课程的目录或作业列表未读全。请核对实时输出，单独扫描对应课程。':'';
+        :connected && !active && stats.discoveryUnverified ? '部分课程的目录或作业列表未读全。保留的范围可点「开始」继续复查。':'';
       const nextMode=resumeInfo?.mode||state?.nextSubmissionMode||state?.submissionMode;
       const separate=connected&&['review','auto'].includes(workPolicy?.mode);
       const modeLabel=separate?'测验 · ':'';
@@ -318,15 +322,23 @@ export function createTasks(React,Water,icon){
         chips.push({text:(active?'本轮':'上轮')+' · '+(state.taskKind==='scan'||state.submissionMode==='单份审核提交'?'':modeLabel)+state.submissionMode,cls:'muted'});
         chips.push({text:'下次 · '+modeLabel+nextMode,cls:nextMode==='自动提交已开启'?'amber':'muted'});
       }
+      if(stats.workReused)chips.push({text:'已复用 '+stats.workReused+' 题',cls:'mint'});
+      if(stats.attachmentsRechecked)chips.push({text:'已复核附件 '+stats.attachmentsRechecked,cls:'mint'});
       if(stats.worksDrafted)chips.push({text:'本地草稿 '+stats.worksDrafted,cls:'mint'});
       if(connected&&!active&&state.manualRestartRequired&&!state.persistError)chips.push({text:'不会自动重启',cls:'muted'});
-      if(active&&state?.videoRates?.length)chips.push({text:'实际播放 '+state.videoRates.map(x=>x+'×').join(' / '),cls:'mint'});
+      if(active&&state?.videoClocks?.length)chips.push({text:'实测 '+state.videoClocks.map(x=>x.rate+'× · 预算余 '+Math.ceil(x.remaining/60)+' 分').join(' / '),cls:'mint'});
+      if(active&&state?.videoRates?.length)chips.push({text:'播放器 '+state.videoRates.map(x=>x+'×').join(' / '),cls:'mint'});
+      if(stats.visionCalls>0)chips.push({text:'宿主识图 '+(stats.visionRecognized||0)+' 张 · 请求 '+stats.visionCalls+' 次',cls:'mint'})
+      if(stats.visionPending>0)chips.push({text:'识图待核 '+stats.visionPending+' 张',cls:'amber'})
       if(stats.videosConfirmed>0)chips.push({text:'视频已确认 '+stats.videosConfirmed,cls:'mint'});
       if(stats.quizzesPreviouslySubmitted>0)chips.push({text:'测验已有交卷记录 '+stats.quizzesPreviouslySubmitted,cls:'muted'});
       if (stats.nodesFailed) chips.push({ text: '节点失败 ' + stats.nodesFailed, cls: 'amber' });
-      if (stats.gained) chips.push({ text: '点数变化 ' + (stats.gained>0?'+':'')+stats.gained, cls: 'mint' });
+      if (stats.pointsFrom>0&&Number.isFinite(stats.pointsTo))chips.push({text:'目录待办 '+stats.pointsFrom+' → '+stats.pointsTo,cls:''})
+      for(const [key,label] of [['documentsConfirmed','文档回执'],['catalogDocReleased','目录解除'],['documentsPending','文档缺回执'],['quizLowQuestions','低置信度题']]){
+        if(stats[key])chips.push({text:label+' '+stats[key],cls:['documentsPending','quizLowQuestions','unknownAttachments'].includes(key)?'amber':''})
+      }
       if (stats.quizzesSolved) chips.push({ text: '测验 ' + stats.quizzesSolved, cls: '' });
-      for(const [field,label] of [['nodesCardUnverified','卡片待核对'],['quizImageBlocked','测验图片待核对'],['discoveryUnverified','课程扫描待核对'],['videosUnconfirmed','视频待核对'],['nodesDocUnconfirmed','文档待核对'],['nodesQuizUnconfirmed','测验待核对'],['quizzesUnconfirmed','测验提交待核对'],['worksUnreadable','作业内容待核对'],['quizzesUnverified','测验回填待核对'],['worksUnverified','作业回填待核对'],['worksUnconfirmed','作业提交待核对'],['worksSkipped','作业未提交'],['worksFailed','作业失败'],['quizzesSkipped','测验跳过'],['skippedLowConfidence','低置信度跳过']]){
+      for(const [field,label] of [['attachmentsChanged','附件状态变化'],['workListFailed','作业列表读取失败'],['nodesDeferred','限额外节点'],['workListPartial','作业列表不完整'],['modelUnavailable','模型未就绪'],['nodesCardUnverified','卡片待核对'],['quizImageBlocked','测验图片待核对'],['discoveryUnverified','课程扫描待核对'],['videosUnconfirmed','视频待核对'],['nodesDocUnconfirmed','文档待核对'],['nodesQuizUnconfirmed','测验待核对'],['quizzesUnconfirmed','测验提交待核对'],['worksUnreadable','作业内容待核对'],['quizzesUnverified','测验回填待核对'],['worksUnverified','作业回填待核对'],['worksUnconfirmed','作业提交待核对'],['worksHeld','历史交卷保护'],['worksSkipped','作业未提交'],['worksFailed','作业失败'],['quizzesSkipped','测验跳过'],['skippedLowConfidence','低置信度跳过']]){
         if(stats[field]>0)chips.push({text:label+' '+stats[field]+(field==='worksUnverified'?' 份':''),cls:'amber'});
       }
       if(stats.workQuestionsUnverified>0)chips.push({text:'未核实 '+stats.workQuestionsUnverified+' 题',cls:'amber'});
@@ -448,7 +460,7 @@ export function createTasks(React,Water,icon){
       }, [text]);
 
       const act = async (key, payload) => {
-        const workAction=key==='work-approve'||key==='work-policy'||key==='video-rate';
+        const workAction=key==='work-approve'||key==='work-policy'||key==='video-rate'||key==='task-order'||key==='image-vision';
         if(workAction&&workLocked)return {ok:false,text:'请在服务连接且任务空闲时重试。'};
         const cur = pendingRef.current;
         if (cur && key !== 'stop' && cur !== key) {
@@ -480,7 +492,7 @@ export function createTasks(React,Water,icon){
             if (key === 'refresh') msg = '进度已刷新';
             setNotice({ kind: 'ok', text: msg });
             if(key==='stop')setVerifyStop(true);
-            if((key==='work-policy'||key==='video-rate')&&j.workPolicy){
+            if((key==='work-policy'||key==='video-rate'||key==='task-order'||key==='image-vision')&&j.workPolicy){
               setState(prev=>({...prev,workPolicy:j.workPolicy}));
             }
             if (key === 'refresh' && j && typeof j.text === 'string') {
@@ -521,6 +533,8 @@ export function createTasks(React,Water,icon){
         reportPolicy.current?.({
           live,policy:workPolicy,busy:workBusy||!!props.paused||!!props.draftBusy,
           pending:!!pending,
+          vision:enabled=>latestAction.current('image-vision',{enabled,confirmed:true}),
+          order:order=>latestAction.current('task-order',{order,confirmed:true}),
           speed:rate=>latestAction.current('video-rate',{rate,confirmed:true}),
           update:policy=>latestAction.current('work-policy',{policy,confirmed:true}),
           refresh:()=>refreshRef.current?.()
@@ -607,9 +621,18 @@ export function createTasks(React,Water,icon){
           ),
           h('div',{className:'cx-overview'},
             h('span',null,'课程 ',h('b',null,stats.coursesDone||0),stats.courses?' / '+stats.courses:''),
-            h('span',null,'节点 ',h('b',null,stats.nodesDone||0)),
-            h('span',null,'作业 ',h('b',null,stats.worksSolved||0),stats.worksPlanned?' / '+stats.worksPlanned:'')
+            h('span',null,stats.nodesPlanned?'余下节点 ':'节点 ',h('b',null,stats.nodesPlanned?(stats.nodesRemaining||0):(stats.nodesDone||0))),
+            h('span',null,'作业 ',h('b',null,stats.nodesPlanned&&!stats.worksChecked&&!stats.worksPlanned?'—':stats.worksSolved||0),stats.worksPlanned?' / '+stats.worksPlanned:'')
           ),
+          stats.nodesPlanned>0?h('details',{className:'cx-plan'},
+            h('summary',null,'已进入 '+(stats.nodesEntered||0)+' / '+stats.nodesPlanned+' · 未进入 '+(stats.nodesUnseen||0)+' · 待核对 '+(stats.nodesReview||0)),
+            h('p',null,'已处理完成 '+(stats.nodesDone||0)+' · 跳过 '+(stats.nodesSkipped||0)+' · 失败 '+(stats.nodesFailed||0)),
+            h('p',null,'处理中 '+(stats.nodesActive||0)+'（含排队 '+(stats.nodesWaiting||0)+'） · 待重试 '+(stats.nodesRetry||0)+' · 中断 '+(stats.nodesInterrupted||0)),
+            stats.nodesClearedUnseen?h('p',null,'未进入的节点中有 '+stats.nodesClearedUnseen+' 个已由目录确认完成。'):null,
+            (stats.workReused||stats.workGenerated)?h('p',null,'作业草稿复用 '+(stats.workReused||0)+' 题 · 本轮交模型 '+(stats.workGenerated||0)+' 题'):null,
+            h('p',null,'剩余处理量 '+(stats.nodesRemaining||0)+'，含未进入且待办、处理中、待重试与中断。待核对另列。'),
+            !stats.worksChecked?h('p',null,'尚无作业列表核验结果。'):null
+          ):null,
           showProgress?h('div',{className:'cx-bar'+(courseFraction==null?' pulse':''),role:'progressbar',
             'aria-label':'课程完成进度','aria-valuenow':courseFraction==null?undefined:Math.round(courseFraction*100)},
             h('i',{style:courseFraction==null?undefined:{width:(100*courseFraction)+'%'}})):null
@@ -668,6 +691,7 @@ export function createTasks(React,Water,icon){
               onAct: act,
             }))
           ),
+          state?.canPause && !stopping && !captcha ? h('button',{type:'button',className:'xc-btn plain',onClick:()=>act('pause'),disabled:!!pending},'暂停并保留进度'):null,
           h('div', { className: 'cx-tools', role: 'group', 'aria-label': '任务操作' },
             CORE.concat(AUX).map((b) => h(ActionButton, {
               key: b.key,
@@ -698,6 +722,16 @@ export function createTasks(React,Water,icon){
 
         ) : null,
 
+        h(CourseReview,{stats}),
+        stats.quizReview?.length?h('details',{className:'cx-work-history cx-review'},
+          h('summary',null,'测验逐题复核',h('small',null,stats.quizReview.length+' 份')),
+          stats.quizReview.map((r,i)=>h('details',{key:i,className:'cx-plan'},
+            h('summary',null,(stats.courses>1&&r.courseNo?'课程 '+r.courseNo+' · ':'')+(r.section?'章节 '+r.section:'节点 '+r.ordinal)+' · 卡 '+(r.card+1)+' / 卷 '+(r.frame+1)+' · '+(r.kind==='low'?'低置信度':'图片')),
+            r.issues?.length?r.issues.map((x,j)=>h('p',{key:j},'第 '+x.number+' 题'+(x.option?' · 选项 '+x.option:'')+'　'+
+              (r.kind==='low'?(x.score==null?'分数缺失':x.score+'% / 门槛 '+r.threshold+'%'):
+              ({'vision-timeout':'宿主识图超时','vision-unavailable':'宿主模型不支持图片或服务不可用','vision-incomplete':'题图转写不完整','vision-conflict':'宿主识图复核未通过','diagram-review':'图形答案未通过独立复算','line-diagram':'线路或结构图，需核对连接关系','complex-image':'复杂图形或公式','ambiguous-stroke':'可能为运算符','unrecognized':'符号无法辨认'}[x.code]||'图片不可读'))))
+              :h('p',null,'旧记录没有可核实的题号。')
+          ))):null,
         caution&&!humanStop&&!captcha?h('div',{className:'cx-attention',role:'status'},icon('shield'),h('span',null,caution)):null,
         connected && state?.workReports?.length ? h('details',{className:'cx-work-history',ref:workHistory,
           onToggle:e=>{if(!e.currentTarget.open)setArmed(null)}},

@@ -2,11 +2,11 @@ const {pathToFileURL}=require('node:url'),path=require('node:path'),assert=requi
 const {chromium}=require('playwright-core'),{mount,planFor}=require('./editor-fixture.cjs')
 async function main(){
  const roots=process.argv.slice(2).map(p=>path.resolve(p))
- assert.equal(roots.length,2,'Pass the rc.8 directory and the isolated rc.9 directory')
+ assert.equal(roots.length,2,'Pass the rc.8 directory and the current isolated directory')
  const both=async name=>Promise.all(roots.map(dir=>import(pathToFileURL(path.join(dir,'lib',name+'.mjs')).href)))
  const [extract8,extract9]=await both('extract'),[draft8,draft9]=await both('work-drafts')
  const [sub8,sub9]=await both('submission'),[,web9]=await both('work')
- const browser=await chromium.launch({channel:'msedge',headless:true})
+ const browser=await chromium.launch({channel:process.env.DSH_QA_EDGE==='1'?'msedge':'chrome',headless:true})
  try{
  const ctx=await browser.newContext({offline:true,serviceWorkers:'block'}),requests=[]
  await ctx.route('**/*',r=>{requests.push(r.request().resourceType());return r.abort()})
@@ -43,7 +43,7 @@ async function main(){
    totals+=verified.answered;await p.close()
  }
  assert.equal(totals,250);assert.equal(retried,0);assert.deepEqual(requests,[])
- console.log('PASS 250/250 synthetic rc.8 to installed rc.9, zero repeat queries, no submit or external requests')
+ console.log('PASS 250/250 synthetic rc.8 to '+require(path.join(roots[1],'package.json')).version+', zero repeat queries, no submit or external requests')
  }finally{await browser.close()}
 }
 main().catch(e=>{console.error(e);process.exitCode=1})

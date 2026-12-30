@@ -53,7 +53,7 @@ async function main() {
   const {fetchQuizHere,fillQuiz,submitQuiz,countQuizBlanks,answerCacheUsable,fillQuizReedit,attachRawTexts}=await load('quiz')
   const {requireInteractivePage}=await load('guard')
   const {quizFillVerified}=await load('submission')
-  const browser=await chromium.launch({channel:'chrome',headless:true})
+  const browser=await chromium.launch({channel:process.env.DSH_QA_EDGE==='1'?'msedge':'chrome',headless:true})
   const requests=[], errors=[]
   const ctx=await browser.newContext({offline:true, serviceWorkers:'block'})
   await ctx.route('**/*',r=>{requests.push(r.request().resourceType());return r.abort()})
@@ -148,6 +148,7 @@ async function main() {
       'old-conflict','old-match','initial-empty-pair','reset-after-fill','media','no-stem','changed-before-submit',
       'warning','changed-at-confirm','redrawn-at-confirm','human-at-confirm','human-after-confirm','rejected','slow-dialog','stale-and-rejected']
     for(const name of scenarios){
+      store.set('workReports',{}) // Independent synthetic papers share a URL.
       scenario=name;opened=0;llmCalls=0
       const job=engine.start({course,account:'default',kinds:[],solveWorks:true,quizPolicy:'skip',assumeLogin:true,dryRun:name==='dry',autoSubmit:name!=='off'})
       await job.promise
@@ -203,6 +204,7 @@ async function main() {
     // with the same question count as a long assignment, entirely offline.
     const originalText=llm.text
     for(const variant of ['long-confirmed','list-conflict','closed-confirmed']){
+      store.set('workReports',{})
       scenario=variant
       const many=variant==='long-confirmed'
       const count=many?83:1
@@ -268,6 +270,28 @@ async function main() {
       assert.equal(job.workRecent[0].status,variant==='list-conflict'?'unknown':'confirmed')
       assert.equal(owned.filter(t=>!t.isClosed()).length,Number(variant==='list-conflict'))
       for(const t of owned)if(!t.isClosed())await t.close()
+      if(variant==='list-conflict'){
+        store.flush()
+        // A restart has one writer. Use the byte-identical snapshot in a
+        // second sandbox, so its timers cannot overlap the next fixture.
+        const restoreFile=path.join(lab,'restart-case.json')
+        fs.copyFileSync(paths().stateFile,restoreFile,fs.constants.COPYFILE_EXCL)
+        const reloaded=new Store(restoreFile)
+        const resumed=new Engine({store:reloaded,hub:{...hub,store:reloaded},llm})
+        for(const mode of ['auto','review','inherit']){
+          const retry=resumed.start({course,account:'default',kinds:[],solveWorks:true,quizPolicy:'skip',
+            assumeLogin:true,workMode:mode,autoSubmit:true})
+          await retry.promise
+          assert.ok(retry.logs.some(x=>x.ev==='work-held'),mode)
+          assert.equal(navigations,1)
+          assert.equal(retry.progress.worksSolved,0)
+          assert.equal(Object.values(reloaded.get('workReports',{})).flat()[0].status,'unknown')
+        }
+        assert.equal(reloaded.flush(),true)
+        reloaded.dispose()
+        assert.equal(store.canRun(true),true)
+        console.log('PASS repeated unresolved listing on restart, 3 modes, zero additional opens')
+      }
       console.log('separate tabs',variant,'questions',count,'attempts',navigations,'list reads',readbacks,'confirmed',job.progress.worksSolved)
     }
     delete hub.openTaskPage

@@ -11,7 +11,7 @@ async function main(){
  const {submitWork,fillWork,countBlanks}=await load('work')
  const {paperFingerprint}=await load('submission')
  const {requireInteractivePage}=await load('guard')
- const browser=await chromium.launch({channel:'chrome',headless:true})
+ const browser=await chromium.launch({channel:process.env.DSH_QA_EDGE==='1'?'msedge':'chrome',headless:true})
  try{
   const ctx=await browser.newContext({offline:true,serviceWorkers:'block'}),requests=[],errors=[]
   await ctx.route('**/*',r=>{requests.push(r.request().resourceType());return r.abort()})

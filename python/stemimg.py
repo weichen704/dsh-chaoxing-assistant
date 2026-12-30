@@ -19,7 +19,7 @@ import tempfile
 import traceback
 
 # 常见单位/数学符号 + 拉丁字母数字；顺序不重要，模板会按字体去重。
-SYMBOLS = list("Ωμ°±×÷≈≤≥≠∞παβγθλφωΔ√∑∫²³½¼¾Å·—–’“”")
+SYMBOLS = list("Ωμ°∠∥⊥∂∇∝∧∨∩∪∈∉→↔ΦΨΕησρεξζχτκνδΓΛΠΣΘ∓±×÷≈≤≥≠∞παβγθλφωΔ√∑∫²³½¼¾Å·—–’“”")
 LATIN = list("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789")
 CANDIDATES = SYMBOLS + LATIN
 
@@ -39,7 +39,7 @@ _TEMPLATES = {}
 _ENGINE = None
 _FONTS = None
 # 算法升级时改这个数：旧缓存里的识别结果不会再被复用
-CACHE_VERSION = 3
+CACHE_VERSION = 5
 
 
 def _fonts():
@@ -65,6 +65,8 @@ def _flatten(path):
     """打开图片并把透明背景合成到白底（透明像素的 RGB 是 0，直接转灰度会全黑）。"""
     from PIL import Image
     im = Image.open(path)
+    if im.width * im.height > 12000000 or getattr(im, 'n_frames', 1) > 1:
+        raise ValueError('complex-image')
     im.load()
     if im.mode == "P":
         im = im.convert("RGBA") if "transparency" in im.info else im.convert("RGB")
@@ -160,16 +162,32 @@ def _iou(a, b):
     return best
 
 
+_BANK = None
+
+
 def _match_glyph(im):
     import numpy as np
     m = _mask28(im)
     if m is None:
         return None
-    tpl = _templates()
-    scores = []
-    for ch, masks in tpl.items():
-        s = max((_iou(m, t) for t in masks), default=0.0)
-        scores.append((s, ch))
+    global _BANK
+    if _BANK is None:
+        templates = _templates()
+        group = [(ch, mask) for ch, masks in templates.items() for mask in masks]
+        if not group:
+            return None
+        names, masks = zip(*group)
+        bank = np.stack(masks).reshape(len(masks), -1).astype(np.int16)
+        _BANK = (names, bank, bank.sum(axis=1))
+    names, bank, areas = _BANK
+    # Compare translations without a Python loop over every individual mask.
+    variants = np.stack([np.roll(m, (dy, dx), axis=(0, 1)).ravel()
+                         for dy in (-1, 0, 1) for dx in (-1, 0, 1)]).astype(np.int16)
+    inter = (bank @ variants.T).max(axis=1)
+    best = {}
+    for ch, score in zip(names, inter / (areas + m.sum() - inter)):
+        best[ch] = max(best.get(ch, 0.0), float(score))
+    scores = [(score, ch) for ch, score in best.items()]
     if not scores:
         return None
     scores.sort(key=lambda x: (-x[0], x[1]))
@@ -250,6 +268,9 @@ def _ocr_safe(text):
     无法识别，让 engine 跳过整卷（imgUnresolved>0），宁可不交也不交错。
     """
     t = (text or "").strip()
+    import re
+    if not re.fullmatch(r'(?:[0-9]+(?:[.,][0-9]+)?)?(?:[kMGmμnp]?(?:Ω|V|F|H|A|W|Hz|s|J|C)|°|%)?|[\u4e00-\u9fff]{2,8}', t):
+        return False
     if not t or len(t) > 20:
         return False
     for ch in "={}[]\\^_":
@@ -258,9 +279,71 @@ def _ocr_safe(text):
     return True
 
 
+def _bands(vector):
+    import numpy as np
+    changes = np.diff(np.pad(vector.astype(np.int8), 1))
+    return list(zip(np.where(changes == 1)[0].tolist(), np.where(changes == -1)[0].tolist()))
+
+
+def _diagram(im):
+    """Detect long orthogonal traces and their intersections, before trusting OCR labels."""
+    import numpy as np
+    m = np.asarray(im.convert('L')) < 190
+    h, w = m.shape
+    if h < 32 or w < 48:
+        return None
+    def strokes(mask):
+        lines = []
+        for i in np.flatnonzero(mask.sum(axis=1) >= max(20, mask.shape[1]*.23)):
+            for a, b in _bands(mask[i]):
+                if b-a >= max(20, mask.shape[1]*.23):
+                    if lines and i-lines[-1][0] <= 3 and abs(lines[-1][1]-a) < 4 and abs(lines[-1][2]-b) < 4:
+                        lines[-1] = (int(i), a, b)
+                    else:
+                        lines.append((int(i), a, b))
+                    if len(lines) >= 128:
+                        return lines
+        return lines
+    horizontal, vertical = strokes(m), strokes(m.T)
+    joints = [(x, y) for y, a, b in horizontal for x, c, d in vertical
+              if a-3 <= x <= b+3 and c-3 <= y <= d+3]
+    if len(joints) >= 2 and len(horizontal)+len(vertical) >= 3:
+        return {'horizontal': len(horizontal), 'vertical': len(vertical), 'junctions': len(joints)}
+    return None
+
+
+def _unit_run(im):
+    # Separate components only on an empty column. Retain case and reject
+    # ambiguous glyphs, superscript layouts and possible decimal marks.
+    import numpy as np
+    import re
+    mask = np.asarray(im.convert('L')) < 190
+    components = _bands(mask.any(axis=0))
+    if not 2 <= len(components) <= 8 or im.height > 65:
+        return None
+    text, scores = '', []
+    for a, b in components:
+        piece = im.crop((a, 0, b, im.height))
+        bounds = _bbox(piece)
+        if not bounds or bounds[3]-bounds[1] < im.height*.58:
+            return None
+        g = _match_glyph(piece)
+        if not g or g['score'] < .84 or g['margin'] < .09:
+            return None
+        text += g['ch']
+        scores.append(g['score'])
+    if re.fullmatch(r'(?:[0-9]{1,5})?[kMGmμnp]?(?:Ω|V|F|H|A|W|Hz)', text):
+        return {'ok': True, 'engine': 'unit-run', 'score': min(scores), 'text': text}
+    return None
+
+
 def _decide(im, ocr, glyph, w, h):
     text = (ocr.get("text") or "").strip()
     score = float(ocr.get("score") or 0.0)
+    if len(ocr.get("lines", [])) > 1 or (w > 80 and h > 65):
+        return {"ok": False, "error": "complex-image"}
+    if glyph and glyph["ch"] in SYMBOLS and glyph["score"] >= .9 and glyph["margin"] >= .1:
+        return {"ok": True, "text": glyph["ch"], "engine": "symbol", "score": glyph["score"]}
     # 长条图 / 多字符：OCR 可信就用（Ω 的 OCR 只有 0.21，不会被这里收走）
     if len(text) >= 2:
         if score >= 0.60 and _ocr_safe(text):
@@ -292,9 +375,25 @@ def recognize(path, cache_dir=""):
             return {"ok": True, "text": "", "engine": "blank", "score": 0.0, "w": im.width, "h": im.height}
         w = bb[2] - bb[0]
         h = bb[3] - bb[1]
+        crop = im.crop(bb)
+        if w >= 96 and h >= 28:
+            sys.dont_write_bytecode = True
+            from circuit import network
+            parsed = network(crop, _match_glyph)
+            if parsed:
+                return {**parsed, 'w': w, 'h': h}
+        geometry = _diagram(crop)
+        if geometry:
+            return {"ok": False, "error": "line-diagram", "geometry": geometry, "w": w, "h": h}
+        if (h <= 2 and w >= 5) or (w <= 2 and h >= 5):
+            return {"ok": False, "error": "ambiguous-stroke"}
         if _decorative(im, bb):
             return {"ok": True, "text": "", "engine": "decorative", "score": 0.0, "w": w, "h": h}
-        glyph = _match_glyph(im)
+        if w >= h and h >= 7:
+            unit = _unit_run(crop)
+            if unit:
+                return {**unit, "w": w, "h": h}
+        glyph = _match_glyph(im) if max(w, h) <= 96 else None
         ocr = {"text": "", "score": 0.0, "lines": []}
         # 很小的图不跑 OCR：12x12 以下基本是装饰点/裁切标记
         if w >= 8 and h >= 8:
@@ -316,9 +415,34 @@ def main():
     except Exception:
         pass
     ap = argparse.ArgumentParser()
-    ap.add_argument("--jobs", required=True)
+    ap.add_argument("--jobs")
+    ap.add_argument("--as-png")
     ap.add_argument("--cache", default="")
     args = ap.parse_args()
+    if args.as_png:
+        # Only a flattened raster leaves this process. Preserve the actual
+        # diagram pixels; discard EXIF, comments and other source metadata.
+        import base64
+        import io
+        from PIL import Image, ImageOps
+        try:
+            with Image.open(args.as_png) as im:
+                if im.width*im.height > 12000000 or getattr(im,'n_frames',1)!=1:
+                    return 2
+                pixels=ImageOps.exif_transpose(im).convert('RGBA')
+                output=Image.new('RGBA', pixels.size, (255,255,255,255))
+                output.alpha_composite(pixels)
+                output.thumbnail((2048,2048), Image.Resampling.LANCZOS)
+                saved=io.BytesIO()
+                output.convert('RGB').save(saved, format='PNG')
+                if saved.tell() > 4194200:
+                    return 2
+                sys.stdout.buffer.write(base64.b64encode(saved.getvalue()))
+                return 0
+        except Exception:
+            return 2
+    if not args.jobs:
+        return 2
     with open(args.jobs, "r", encoding="utf-8") as f:
         jobs = json.load(f)
     cache_dir = args.cache or ""

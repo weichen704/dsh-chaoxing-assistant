@@ -458,3 +458,22 @@ test('saved homework preference remains separate from quiz settings and cannot u
     assert.equal(calls.start[0].autoSubmit,false)
   }
 })
+
+test('rc.12 legacy idle disposal snapshot prevents automatic restart and keeps the original bytes in memory',async()=>{
+  const previous={updatedAt:new Date().toISOString(),trigger:'',phase:'stopped',account:'default',
+    startedAt:'',finishedAt:new Date().toISOString(),elapsedSec:0,stats:{nodesDone:0},queue:[],results:[]}
+  const {ap,calls,store}=setup({previous})
+  const before=JSON.stringify(store.get('auto'))
+  assert.equal(ap.snapshot().manualRestartRequired,true)
+  assert.equal(ap.resumeInfo(),null)
+  const blocked=await ap.start({automatic:true},'enable')
+  assert.equal(blocked.running,false)
+  assert.equal(calls.browser,0)
+  await ap.stop('plugin-dispose')
+  assert.equal(JSON.stringify(store.get('auto')),before)
+})
+test('rc.12 explicit false in a modern paused scope remains distinguishable from a missing field',()=>{
+  const {ap}=setup({previous:queued({phase:'stopped',manualRestartRequired:false})})
+  assert.equal(ap.snapshot().manualRestartRequired,false)
+  assert.equal(ap.resumeInfo().count,1)
+})

@@ -26,6 +26,10 @@
         auto:
           account: default
           concurrency: 2
+          # auto 会优先处理有未交作业的课程。也可选 works-first 或 chapters-first。
+          order: auto
+          # 每门课可进入的不同待办节点数，0 表示不限。单独扫描使用 limit。
+          scanLimit: 0
           maxMinutes: 1440
           solveQuizzes: true
           solveWorks: true

@@ -16,7 +16,7 @@ window.__ModuleLoader__={load(d){
 }}`},bundle:true,define:{'process.env.NODE_ENV':'"production"'},write:false})
 const save=path.resolve(process.env.CHAOXING_QA_PROOF||fs.mkdtempSync(path.join(require('os').tmpdir(),'cx-browser-')));fs.mkdirSync(save,{recursive:true})
 ;(async()=>{
- const b=await chromium.launch({channel:'chrome',headless:true})
+ const b=await chromium.launch({channel:process.env.DSH_QA_EDGE==='1'?'msedge':'chrome',headless:true})
  try{
   const p=await b.newPage({viewport:{width:390,height:850},locale:'zh-CN',acceptDownloads:true})
   const errors=[],posts=[],external=[]
@@ -275,6 +275,38 @@ const save=path.resolve(process.env.CHAOXING_QA_PROOF||fs.mkdtempSync(path.join(
        await p.waitForTimeout(90)
      }
    }
+   stateOverride={stats:{coursesDone:1,courses:4,nodesPlanned:129,nodesEntered:86,nodesUnseen:43,nodesActive:2,nodesWaiting:1,nodesRemaining:46,nodesReview:36,nodesRetry:1,nodesDone:6,nodesSkipped:41,pointsFrom:137,pointsTo:132,documentsPending:2,docsMissingSignal:1,materialAttachments:9,requiredAttachments:35,cardReviews:[
+      {ordinal:1,section:'5.6',issue:'unpaired',catalog:false,missing:[{card:0,role:'unknown',reason:'missing-pass-flag'}]},
+      {ordinal:2,section:'5.8',issue:'',catalog:true,missing:[{card:1,role:'required',reason:'pending'}]},
+      {ordinal:3,section:'5.9',issue:'noargs',catalog:false,missing:[]}],quizReview:[
+      {ordinal:1,section:'5.6',card:0,frame:0,kind:'image',issues:[{number:2,code:'line-diagram'}]},
+      {ordinal:2,section:'5.9',card:1,frame:0,kind:'low',threshold:75,issues:[{number:4,score:40,code:'low'}]}]}}
+   await reconnect()
+   const summary=p.locator('.cx-head .cx-plan summary')
+   await summary.click({timeout:5000})
+   assert.match(await p.locator('.cx-head .cx-plan').innerText(),/剩余处理量 46/)
+   await p.locator('.cx-evidence > summary').click()
+   const ledger=p.locator('.cx-evidence-list')
+   assert.equal(await ledger.locator('li').count(),3)
+   await p.getByRole('button',{name:'文档 2',exact:true}).click()
+   assert.equal(await ledger.locator('li').count(),2)
+   assert.match(await ledger.innerText(),/未给出通过标志/)
+   await p.getByRole('button',{name:'目录已完 1',exact:true}).click()
+   assert.equal(await ledger.locator('li').count(),1)
+   await p.getByRole('button',{name:'全部 3',exact:true}).click()
+   await fits()
+   await p.locator('.cx-evidence').screenshot({path:path.join(save,'card-review.png')})
+   await p.locator('.cx-evidence > summary').click()
+   await p.locator('.cx-review > summary').click()
+   for(const row of await p.locator('.cx-review .cx-plan summary').all())await row.click()
+   assert.match(await p.locator('.cx-review').innerText(),/线路或结构图/)
+   assert.match(await p.locator('.cx-review').innerText(),/40% \/ 门槛 75%/)
+   await fits()
+   await shot('review-rc12')
+   console.log('PASS rc12 node ledger, remaining and per-question diagram + confidence details')
+   stateOverride={}
+   await reconnect()
+   await p.locator('.cx-review').waitFor({state:'detached'})
    const releaseOld=await oldRead()
    await click('刷新')
    await p.getByText('刚刚刷新的进度',{exact:true}).waitFor()

@@ -1,3 +1,4 @@
+import {createVisionFiles} from './lib/host-images.mjs'
 import { applyPanel } from './lib/panel.mjs';
 import { createTaskCache } from './lib/task-cache.mjs';
 // DSH 宿主插件入口：注册学习通工具，串起账号/浏览器/后台任务/模型作答/全自动托管。
@@ -23,17 +24,18 @@ export function apply(ctx, config = {}) {
   }
   const p = paths();
   ensureDir(p.base);
-  const store = new Store(p.stateFile);
+  const store = new Store(p.stateFile,{exclusive:true});
   const hub = new AccountHub(store);
   const logs = (ch) => (o) => store.pushLog(ch, o);
 
   // 宿主 LLM 服务（可选）：拿不到就降级为“不自动做题”，刷课/文档不受影响
+  const visionFiles=createVisionFiles({ctx,base:p.base,busy:()=>!!deps?.taskCache?.status().running||!!deps?.examRunning?.()||!!deps?.visionBusy?.()})
   let llm = null;
   try {
     const svc = typeof ctx.get === 'function' ? ctx.get('llm') : ctx.llm;
-    if (svc) {
+    if (svc && store.canRun()) {
       llm = new LlmClient({
-        ctx,
+        ctx,visionFiles,
         log: logs('llm'),
         provider: config.llm && config.llm.provider,
         model: config.llm && config.llm.model,
@@ -60,7 +62,7 @@ export function apply(ctx, config = {}) {
     check: (o = {}) => pydepsCheck({ explicit: config.python, log: pyDepsLog, ...o }),
     ensure: (o = {}) => pydepsEnsure({ explicit: config.python, log: pyDepsLog, ...o }),
   };
-  pydepsWarm({ explicit: config.python, log: pyDepsLog });
+  if(store.canRun())pydepsWarm({ explicit: config.python, log: pyDepsLog });
   const engine = new Engine({ hub, store, python: py, llm });
   const autopilot = new Autopilot({
     store,
@@ -74,7 +76,7 @@ export function apply(ctx, config = {}) {
 
   // deps.python 给手动工具（quiz_fetch/work_fetch）用：旧版漏传，exam 路径会退化成扫描运行时的自带
   // python，那个解释器常常没装 rapidocr，导致手动抓题永远乱码。
-  const deps = { store, hub, engine, llm, autopilot, paths, config, python: py, pydeps };
+  const deps = { store, hub, engine, llm,visionFiles, autopilot, paths, config, python: py, pydeps };
   engine.onProtect = reason => autopilot.requireManualRestart(reason);
   deps.checkHuman = async page => {
     try { await requireInteractivePage(page); }
@@ -91,7 +93,7 @@ export function apply(ctx, config = {}) {
   });
   deps.taskCache = taskCache;
   engine.taskCache = taskCache;
-  tempCleaner.start();
+  if(store.canRun())tempCleaner.start();
   const disposers = [];
 
   // 右侧栏面板与工具共用同一套操作：注册 /chaoxing 命令
@@ -106,6 +108,8 @@ export function apply(ctx, config = {}) {
       disposers.push((ctx.tools || ctx.get('tools')).register(tool));
     }
   } catch (e) {
+    taskCache.close();tempCleaner.dispose();visionFiles.close();
+    store.dispose();
     for (const d of disposers.reverse()) {
       try {
         d();
@@ -154,7 +158,7 @@ export function apply(ctx, config = {}) {
   try {
     disposers.push(applyPanel(ctx, config, deps));
   } catch (error) {
-    taskCache.close(); tempCleaner.dispose();
+    taskCache.close(); tempCleaner.dispose();visionFiles.close();
     for (const off of disposers.reverse()) { try { off?.(); } catch {} }
     store.dispose?.();
     throw error;
@@ -170,7 +174,7 @@ export function apply(ctx, config = {}) {
   let autoRetryTimer = null;
   let autoKeepAliveTimer = null;
   const autoCfg = config.auto || {};
-  const autoEnabled = config.autoStart === true;
+  const autoEnabled = config.autoStart === true && store.canRun();
   const keepAliveMs = Math.max(15000, Number(config.autoKeepAliveMs || 45000));
   const resumeDelayMs = Math.max(0, Number(config.autoResumeMinutes ?? 0) * 60000);
   const repeatDelayMs = Math.max(0, Number(config.autoRepeatMinutes ?? 0) * 60000);
@@ -208,7 +212,7 @@ export function apply(ctx, config = {}) {
   };
 
   const startAuto = (attempt = 1, why = 'enable') => {
-    if (closed || !autoEnabled) return;
+    if (closed || !autoEnabled || !store.canRun()) return;
     if (!autopilot) {
       store.pushLog('auto', { ev: 'autostart-skip', why: 'no-autopilot' });
       return;
@@ -233,7 +237,7 @@ export function apply(ctx, config = {}) {
   // keep-alive 看门狗（仅在 autoStart === true 时启用）：空闲自动拉起、报错 60s 重试；
   // 暂停后的自动继续 / 完成后的自动重扫默认关闭（对应配置为 0）。
   const keepAlive = (why = 'keep-alive') => {
-    if (closed || !autoEnabled || !autopilot) return;
+    if (closed || !autoEnabled || !autopilot || !store.canRun()) return;
     let snap;
     try {
       snap = autopilot.snapshot({ logLines: 0 });
@@ -289,6 +293,7 @@ export function apply(ctx, config = {}) {
     if (closed) return;
     closed = true;
     taskCache.close();
+    deps.cancelPendingTasks?.();
     if (autoTimer) {
       clearTimeout(autoTimer);
       autoTimer = null;
@@ -326,6 +331,9 @@ export function apply(ctx, config = {}) {
     } catch {
       /* ignore */
     }
+    const jobs=[...engine.jobs.values()].flatMap(j=>j.promise||[])
+    if(jobs.length)Promise.allSettled(jobs).finally(()=>hub.dispose())
+    else hub.dispose()
     try {
       store.flush();
       store.dispose?.();

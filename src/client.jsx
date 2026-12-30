@@ -7,6 +7,21 @@ import { id, empty, restore, backup, timer, elapsedMs, clock, week, dayKey, spli
 import { call, makeStore, batchRunner, copyText, download, latest } from './model.mjs'
 
 const KEY=__PACKAGE__, VERSION=__VERSION__
+// rc.11 and rc.12 did not bind their manually inserted style to the
+// Cordis scope. Only retire the two exact shipped styles, never a fork.
+const legacyStyles=new Map([
+  ['3.0.0-rc.11','cff814106209c0d47fa3e616ea80fb5a54b45c61456afae5a226b2427beae925'],
+  ['3.0.0-rc.12','f83104593ccd9e0261fb51690d502177d20a026db8beafa577a14cd81119742c']
+])
+async function retireStyle(node,current){
+  const version=node.dataset.chaoxing,expected=legacyStyles.get(version)
+  if(!expected||!window.crypto?.subtle)return
+  const text=node.textContent
+  const sum=await window.crypto.subtle.digest('SHA-256',new TextEncoder().encode(text))
+  const hex=Array.from(new Uint8Array(sum),n=>n.toString(16).padStart(2,'0')).join('')
+  if(hex===expected&&current.isConnected&&node.parentNode===document.head&&
+      node.dataset.chaoxing===version&&node.textContent===text)node.remove()
+}
 const TABS=['任务','课程','草稿','记录','设置']
 const minutes=s=>s<60?s+' 秒':Math.floor(s/60)+' 分钟'
 const day=t=>new Date(t).toLocaleDateString('zh-CN',{month:'numeric',day:'numeric'})
@@ -535,15 +550,29 @@ window.__ModuleLoader__.load({id:KEY,factory(load){
   }
   function apply(app){
     const off=[]
+    let disposed=false
     const keep=f=>{if(typeof f==='function')off.push(f)}
+    function dispose(){
+      if(disposed)return
+      disposed=true
+      try{if(jobs.view()?.busy)jobs.stop()}finally{
+        while(off.length){try{off.pop()()}catch{}}
+      }
+    }
+    // The 0.4 client disposes effects on HMR. Some older hosts and the
+    // standalone panel harness invoke the returned disposer instead.
+    if(typeof app.effect==='function')app.effect(()=>dispose)
     const style=document.createElement('style');style.textContent=[css,taskCss,cacheCss].join("\n");style.dataset.chaoxing=VERSION
     document.head.appendChild(style);keep(()=>style.remove())
+    for(const old of document.head.querySelectorAll?.('style[data-chaoxing]')||[]){
+      if(old!==style)void retireStyle(old,style).catch(()=>{})
+    }
     window.addEventListener('storage',db.onStorage)
     keep(()=>window.removeEventListener('storage',db.onStorage))
     const kind='sidebar.right.pane.tab'
     let registered=false,count=0
     function register(){
-      if(registered)return
+      if(disposed||registered)return
       let tabs
       try{tabs=app.get?.('sidebarRightTabs')||app.sidebarRightTabs}catch{return}
       if(!tabs?.register)return
@@ -553,7 +582,7 @@ window.__ModuleLoader__.load({id:KEY,factory(load){
         registered=true
       }catch{}
     }
-    const pane=()=>app.slots.register({name:kind,key:KEY},()=> <Guard><Panel/></Guard>)
+    const pane=()=>disposed?undefined:app.slots.register({name:kind,key:KEY},()=> <Guard><Panel/></Guard>)
     if(app.slots.inject){
       keep(app.slots.inject(kind,pane))
       keep(app.slots.inject(kind,register))
@@ -563,7 +592,7 @@ window.__ModuleLoader__.load({id:KEY,factory(load){
       const t=setInterval(()=>{register();if(registered||++count>=60)clearInterval(t)},350)
       keep(()=>clearInterval(t))
     }
-    return ()=>{if(jobs.view()?.busy)jobs.stop();while(off.length){try{off.pop()()}catch{}}}
+    return dispose
   }
   return {inject:['slots'],apply}
 }})

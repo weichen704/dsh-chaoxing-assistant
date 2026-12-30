@@ -17,12 +17,13 @@ export function createWorkUI(React,icon,postAction){
   function WorkPolicy({panel,tell}){
     const {policy,busy,pending,live,update,refresh}=panel||{}
     const [ask,setAsk]=useState(null)
+    const [fast,setFast]=useState(false)
     const [saving,setSaving]=useState(false)
     const guard=useRef(false)
     const ready=live===true&&!!titles[policy?.mode]&&!!effectiveTitles[policy?.effective]
     const disabled=!ready||busy||pending||saving
     const choice=ready&&ask?.from===policy.mode&&ask.to
-    useEffect(()=>{if(!ready||busy)setAsk(null)},[ready,busy])
+    useEffect(()=>{if(!ready||busy){setAsk(null);setFast(false)}},[ready,busy])
     async function save(){
       if(guard.current||!choice||disabled)return
       guard.current=true
@@ -41,11 +42,36 @@ export function createWorkUI(React,icon,postAction){
       if(disabled||guard.current||!panel?.speed)return
       guard.current=true;setSaving(true)
       try{
+        setFast(false)
         const result=await panel.speed(rate)
         tell(result?.text||'保存失败，请刷新设置。',result?.ok?'good':'error')
       }finally{guard.current=false;setSaving(false)}
     }
+    async function changeVision(){
+      if(disabled||!panel?.vision||guard.current)return
+      guard.current=true;setSaving(true)
+      try{
+        const response=await panel.vision(!policy.vision)
+        tell(response?.text||'未能更改识图设置，请刷新。',response?.ok?'good':'error')
+      }finally{guard.current=false;setSaving(false)}
+    }
+    async function setOrder(order){
+      if(!panel?.order||disabled||guard.current)return
+      guard.current=true;setSaving(true)
+      try{
+        const result=await panel.order(order)
+        tell(result?.text||'未能保存，请核对设置。',result?.ok?'good':'error')
+      }finally{guard.current=false;setSaving(false)}
+    }
     return <>
+    {policy?.order&&<section className="xc-box xc-run-order" aria-label="综合任务顺序">
+      <div className="xc-row"><h3>执行顺序</h3><small>当前账号</small></div>
+      <div className="xc-rate-choices xc-order-choices" style={{gridTemplateColumns:'repeat(3,1fr)'}}>
+        {Object.entries({auto:'自动排序','works-first':'作业优先','chapters-first':'章节优先'}).map(([key,name])=>
+          <button key={key} type="button" aria-pressed={policy.order===key} disabled={disabled} onClick={()=>setOrder(key)}>{name}</button>)}
+      </div>
+      <p className="xc-sub">只调整综合任务的先后顺序，不改变提交权限。中断续跑沿用原顺序。</p>
+    </section>}
     <section className="xc-box xc-video-speed" aria-label="视频倍速">
       <div className="xc-row"><h3>视频倍速</h3><small>当前账号</small></div>
       <div className="xc-rate-choices" role="group" aria-label="选择播放速度">
@@ -53,7 +79,19 @@ export function createWorkUI(React,icon,postAction){
           aria-pressed={(policy?.videoRate??1)===rate} disabled={disabled||!panel?.speed||!!choice}
           onClick={()=>setRate(rate)}>{rate}×</button>)}
       </div>
-      <p className="xc-sub">下次播放生效。课程未开放所选档位时，保持播放器原有速度。</p>
+      <button type="button" className="xc-btn plain" aria-pressed={policy?.videoRate===16}
+        disabled={disabled||!panel?.speed||!!choice} onClick={()=>policy?.videoRate===16?setRate(1):setFast(!fast)}>
+        {policy?.videoRate===16?'强制 16× 已开启 · 恢复 1×':'强制 16×'}
+      </button>
+      {fast&&<div className="xc-row"><button className="xc-btn plain" onClick={()=>setFast(false)}>取消</button>
+        <button className="xc-btn" disabled={disabled||!!choice} onClick={()=>setRate(16)}>确认启用 16×</button></div>}
+      <p className="xc-sub">下次播放生效。高倍速可能导致进度回退或不计入。遇到教师限制或播放器重置时保留实际速度。</p>
+    </section>
+    <section className="xc-box xc-vision" aria-label="宿主识图">
+      <div className="xc-row"><h3>宿主识图</h3><button className="xc-btn plain" type="button" role="switch"
+        aria-label="使用宿主识别题图" aria-checked={policy?.vision===true} disabled={disabled||!panel?.vision||!!choice}
+        onClick={changeVision}>{policy?.vision===true?'已开启':'已关闭'}</button></div>
+      <p className="xc-sub">本地未能识别的题图，会交给同一宿主服务的图片模型转写并复核。演练也可能消耗额度。可在缓存清理中单独核对本机识图附件。</p>
     </section>
     <section className="xc-box xc-work-policy" aria-label="作业提交方式">
       <div className="xc-row">

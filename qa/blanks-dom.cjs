@@ -56,7 +56,7 @@ async function main(){
    assert.equal(result.answered,25);assert.equal(result.verified,true)
    assert.equal(await page.evaluate(()=>writes.length),9)
    assert.equal(await page.evaluate(()=>events.includes('submit')),false)
-   console.log('PASS rc.9 25 generated -> 0 eligible, rc.10 25 reused -> 25 verified, 9 fill slots, no repeat calls or submission')
+   console.log('PASS rc.9 25 generated -> 0 eligible, '+require(path.join(root,'package.json')).version+' 25 reused -> 25 verified, 9 fill slots, no repeat calls or submission')
    await page.close()
   }
   const cases=['partial','plain','delay','empty','wrong','conflict','order','ambiguous','swapped','dialog']

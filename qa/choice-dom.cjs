@@ -61,7 +61,7 @@ async function main(){
   assert.equal(events.find(x=>x.ev==='work-fill').shuffled,10)
   assert.equal((await submitWork(ok,{},current.fingerprint,plan)).ok,true)
   assert.deepEqual(await ok.evaluate(()=>events.slice(-2)),['submit','confirm'])
-  console.log('PASS rc.11 25/25, 10 per-question permutations, 8 boolean pairs, 9 fill positions, confirmed once locally')
+  console.log('PASS 25/25, 10 per-question permutations, 8 boolean pairs, 9 fill positions, confirmed once locally')
   await ok.close()
   const p=await fixture()
   const raw=await p.evaluate(WORK_EXTRACT),fp=paperFingerprint(raw)

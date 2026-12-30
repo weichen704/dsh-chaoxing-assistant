@@ -1,6 +1,23 @@
-# 学习通网页版 3.0.0-rc.11 的隔离验收
+# 学习通网页版 3.0.0-rc.13 的隔离验收
 
-从精选源码 ZIP 解压后的主目录运行。以下命令使用 Windows PowerShell，目标宿主为 DeepSeek Harness 0.3.0-rc.4。开发机使用 Node.js 26.13.1、npm 11.20.0、已安装的 Google Chrome 和宿主自带的 CLI。运行网页任务时使用 Edge。测试脚本不需要日用浏览器资料、学习通账号、OCR 或模型密钥。
+从完整源码 ZIP 解压后的主目录运行。以下命令使用 PowerShell 7，目标宿主为 DeepSeek Harness 0.4.1-alpha.1。开发机使用 Node.js 26.13.1、npm 11.20.0、已安装的 Google Chrome 和宿主自带的 CLI。运行网页任务时使用 Edge。测试脚本不需要日用浏览器资料、学习通账号、OCR 或模型密钥。
+
+## rc.13 全量验证顺序
+
+以一份冻结源码为准。每次重试新建隔离目录，保留失败记录。下文命令为分项示例，完整验收还应执行本节全部入口。测试使用合成数据，模型接口使用本机替身。不要连接现有浏览器或真实课程。
+
+1. 准备隔离目录后执行构建、`npm.cmd test`、`npm.cmd run test:original`、`npm.cmd run test:cache`。新增 `test/*-rc13.test.mjs` 覆盖调度、保护、状态竞争、检查点、测验、防重交与恢复。四个 `*-final-rc13.test.mjs` 集中验证章节异常、队列串联、作业回执与会话释放。
+2. `npm.cmd run test:automation` 校验当前 13 项。用 `node --experimental-test-module-mocks qa/automation-rc13.mjs <rc.12.1 独立源码>` 重现旧版。卡片基准为 `npm.cmd run test:probe` 和 `node qa/card-benchmark.mjs <rc.11 独立源码>`。Python 入口见下文。
+3. 分别设 `DSH_QA_EDGE=0` 和 `1`，每端在新目录对以下名称运行 `npm.cmd run test:<名称>`。依次为 dom、approval、confirm、browser、choices、editors、blanks、ueditor、vision、course、media、speed、incremental、targets。后两项覆盖分段加载、控件、分页和实际 CDP 标签释放。旧缓存对照见下文。浏览器脚本使用全新临时资料，工作目录和 TEMP 需可写。
+4. 用 `npm.cmd pack --json --ignore-scripts` 输出安装清单。另起目录从源码 ZIP 解压，复制已核对的 npm 缓存到新目录，离线 ci、构建、测试、打包。比对所有源码、client.js、TGZ 字节与摘要。两端各安装到新的隔离 web 配置，执行 test:harness。
+5. 用新的 PowerShell 7 进程调用 `qa/upgrade-rc13.ps1`。参数为 `-OldPackage`（rc.12.1 或 rc.11 正式包）、`-TargetPackage`（本次新 TGZ）、`-TargetSHA256`（独立核对的摘要）、`-HarnessRoot` 和 `-CaseDirectory`（未创建的绝对路径，末级匹配 qa-up13-[a-z0-9-]+）。附加 `-Edge` 使用 Edge。脚本仅在新建的 web 配置里创建合成 stopped、unknown 及未启用的旧清单。核实 applied、唯一活动实例、七工具、五状态键、冷加载、状态字节和安装文件集合。仅对测试前端刷新。rc.11 原页面可能留有额外监听。
+6. 保存退出码、版本、摘要及脱敏日志。验收报告应说明浏览器、合成边界和未验证的真实场景。严禁分享授权地址、个人配置或任何状态正文。
+
+## rc.12.1 的增补验收
+
+在下文的独立 web 配置执行。新增的 test/sidebar-reload.test.mjs 覆盖宿主按 effect 释放、仅手动释放、重复释放、延迟注册、旧样式内容变更和摘要未完成时的退出。原有测试继续执行。测试在浏览器内只使用本地合成页面和临时资料。
+
+在 0.4.1-alpha.1 下，test:harness 除原有断言外会切换并核对五个页面。host-session.mjs 使用本机宿主的 LlmRuntime、附件存储、内存会话和 JSONL 持久化服务，检查预览后才出现的引用与卸载后重读。host-transport.mjs 使用宿主自带的 DeepSeekAdapter，Files 接口与流式回复均由进程内模拟实现，核对附件引用、内嵌图像与截断。两个脚本都要求全新专用目录，由 dsh-live.cjs 派生，不能在日用配置执行。服务商连通性、费用与正确率不在本地验收范围内。
 
 ## 缓存测试的隔离
 
@@ -25,6 +42,10 @@ $env:CHAOXING_QA_PROOF = Join-Path $lab 'proof'
 $env:CHAOXING_PYDEPS_AUTO = '0'
 $env:NPM_CONFIG_OFFLINE = 'true'
 $env:CI = '1'
+$env:TEMP = $env:TMP = Join-Path $lab 'temp'
+New-Item -ItemType Directory -Path $env:TEMP | Out-Null
+$env:DSH_QA_PROFILE = 'web'
+$env:PNPM_CONFIG_OFFLINE = 'true'
 $stage = Join-Path $lab 'stage'
 New-Item -ItemType Directory -Path $env:DSH_HOME,$env:CHAOXING_DATA_DIR,$env:CHAOXING_WORKDIR,$env:CHAOXING_QA_PROOF,$stage | Out-Null
 Remove-Item Env:NODE_PATH -ErrorAction SilentlyContinue
@@ -53,7 +74,7 @@ npm.cmd run test:original
 if ($LASTEXITCODE) { exit 1 }
 npm.cmd run test:cache
 exit $LASTEXITCODE
-'@ | powershell.exe -NoProfile -NonInteractive -Command -
+'@ | pwsh.exe -NoProfile -NonInteractive -Command -
 if ($LASTEXITCODE) { throw '离线回归失败' }
 npm.cmd run test:dom
 if ($LASTEXITCODE) { throw '网页行为回归失败' }
@@ -77,6 +98,19 @@ if ($LASTEXITCODE) { throw '面板回归失败' }
 | test:confirm | Chrome 本地模拟 83 道混合题、富文本格式变化、只读编辑器、同步空窗、改答、失联、人工验证和取消。页面不能发送外部请求 |
 | test:browser | browser.cjs 模拟宿主和任务数据，覆盖 280、345、420、750 像素宽度及深浅主题的五页，另查 4 个矮窗口。核对逐题草稿筛选、交互和本地备份。此处的截图必须注明为模拟数据 |
 
+### rc.12 附件、媒体与复核
+
+1. 在隔离环境执行 npm.cmd test 和 npm.cmd run test:probe。无依赖的模拟时钟测试覆盖 39 个节点共 117 次访问。可用 node qa/card-benchmark.mjs <解压的独立rc.11根目录> 加入基线比较。不得传入日用目录。
+2. npm.cmd run test:media 使用本地路由模拟嵌套框架、文件、没有类型的附件、延迟通过、MathML、SVG 和缺图。npm.cmd run test:speed 使用无音轨本地媒体测试常规速度、16× 和限制。设置 DSH_QA_EDGE=1 后用 Edge 重复这两项。test:browser 包含逐题和统计界面。test:harness 增加 16× 取消、确认、恢复验证。
+3. 用已带 Pillow、NumPy 的 Python 执行 python -IB -X utf8 qa/recognition.py。需要 Windows Times New Roman 字体，测试内存渲染与临时目录，禁用实际 OCR 推理。未使用真实图片或凭据。
+4. test:dom 的独立模拟试卷分别初始化内存中的测试记录。同一个冲突回执场景重开合成存储，验证三种模式均不会再打开作业。不要在真实状态上执行任何测试。
+
+5. npm.cmd run test:course 对完整节点流程运行 8 个本地合成场景，设置 DSH_QA_EDGE=1 后再测 Edge。test:media 检查翻页、滚动与深层验证。qa/recognition.py 同时调用 qa/circuit-bridge.mjs 测试 PNG 到 Python 识别、题目还原、模拟复算、拒绝不一致结果和旧缓存。需要 Node，使用 Windows Cambria 与 Times New Roman 字体。测试使用临时存储，不安装 OCR。
+6. test/evidence-rc12.test.mjs 核对任务标识、帧变化、回执归属、统计、停止、范围和防重复。test/course-rc10.test.mjs 的同卡夹具随新版同步返回当前框架和相应附件。断言保留。
+
+7. npm.cmd run test:vision 在本地合成测验和作业中走图片识别流程。指定 CHAOXING_PYTHON 为已有 Pillow、NumPy 的 Python，CHAOXING_PYDEPS_AUTO=0。模型返回由模拟服务提供。设置 DSH_QA_EDGE=1 后在 Edge 重复。
+8. test/vision-rc12.test.mjs 使用专用临时文件和模拟会话测试保护。test:harness 通过 qa/host-image.mjs 在隔离配置中调用实际安装的 LocalAttachmentStore 和本插件的图片适配器。测试不接入真实模型，独立生成原图与专用测试附件，验证取消后保留、确认后只删除专用副本。禁止使用日用配置。需搭配本机 DeepSeek Harness 0.4.1-alpha.1 的完整桌面运行时。
+
 ### rc.11 选项编码和视频倍速
 
 运行 npm.cmd run test:choices 和 npm.cmd run test:speed。对照旧版时使用 node qa/choice-dom.cjs <隔离新版根目录> <rc.10 源码根目录>。合成 25 题中 7 道错位，核对旧版 18/25，新版 25/25 和精确缓存迁移。专项脚本使用离线网页，未加载实际作业。
@@ -98,7 +132,7 @@ test/course-rc10.test.mjs 使用合成卡片、模拟时钟与离线引擎覆盖
 - test:editors 在离线页面依次执行 4 组对照、36 个同步和保护场景、12 个完整引擎场景。对照旧版时单独运行 node qa/editor-repro.cjs <rc.8 根目录>，验证旧版的 0/1 和 80/83。真实用户数据不参与测试。
 - qa/confirm-dom.cjs 的旧模拟对象只有 getEditor 方法。本版模拟页另行公开已存在实例与 iframe 的绑定，保留原 22 个场景和断言。未暴露绑定、指向其他题目或有多重绑定时，专项测试要求阻止写入。
 - 可选的 test:ueditor 使用独立的上游 [UEditor 源码](https://github.com/fex-team/ueditor/tree/c7f916690c4a3cc427860bf4b49b415a6417a8e4)。将 UE_SOURCE 环境变量设为已解压的绝对目录，需有 _examples/editor_api.js、_src 与 lang/zh-cn/zh-cn.js，再执行 npm.cmd run test:ueditor。脚本按上游顺序从本地加载源码，关闭自动保存和外部请求。此组件仅供验收，未装入插件。DSH_QA_EDGE=1 可在 Edge 运行 editor-repro、editor-safety 和 editor-upstream。
-- 使用 node qa/editor-cache.cjs <rc.8 根目录> <隔离 rc.9 根目录> 在离线 Edge 中生成 4 份合成的旧版记录，核对旧跳过记录不可直接提交、签名兼容、250 题全部复用且无二次请求。
+- 使用 node qa/editor-cache.cjs <rc.8 根目录> <隔离新版根目录> 在离线浏览器 中生成 4 份合成的旧版记录，核对旧跳过记录不可直接提交、签名兼容、250 题全部复用且无二次请求。
 - 使用额外的工作目录保存临时文件。进入验收前将 TEMP 和 TMP 指向本轮专用目录。DSH 端口只允许回环，保持默认关闭旧桥，勿复用浏览器资料。宿主测试只操作合成缓存。
 
 ## 3. 重新打包并核对安装内容
@@ -107,7 +141,7 @@ test/course-rc10.test.mjs 使用合成卡片、模拟时钟与离线引擎覆盖
 
 ~~~powershell
 $ver = (Get-Content .\package.json -Raw -Encoding UTF8 | ConvertFrom-Json).version
-if ($ver -ne '3.0.0-rc.11' -or (Get-ChildItem $env:DSH_HOME -Force)) { throw '请检查源码版本和空白宿主目录' }
+if ($ver -ne '3.0.0-rc.13' -or (Get-ChildItem $env:DSH_HOME -Force)) { throw '请检查源码版本和空白宿主目录' }
 & $cli --profile web --dump-default-config *> $null
 if ($LASTEXITCODE) { throw 'Web 配置初始化失败' }
 Set-Content (Join-Path $env:DSH_HOME '.chaoxing-qa-web') $ver -Encoding ascii
